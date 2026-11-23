@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const testing = process.argv.includes('--test');
 const env = { ...process.env };
@@ -26,8 +26,18 @@ if (testing) {
   console.log(`测试前端：http://127.0.0.1:${env.VITE_DEV_PORT}，API：${env.VITE_DEV_API}`);
 }
 const processGroups = process.platform !== 'win32';
+// Node 22 on Windows rejects spawning npm.cmd (EINVAL). Run npm's JS entry with node instead.
+const npmCommand =
+  process.platform === 'win32'
+    ? [
+        process.execPath,
+        [
+          join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+        ],
+      ]
+    : ['npm', []];
 const children = ['dev:server', 'dev:client'].map((script) =>
-  spawn('npm', ['run', script], {
+  spawn(npmCommand[0], [...npmCommand[1], 'run', script], {
     stdio: 'inherit',
     cwd: new URL('../', import.meta.url),
     detached: processGroups,

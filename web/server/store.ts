@@ -108,10 +108,25 @@ export class SessionStore {
     return session;
   }
   save(session: StoredSession) {
-    const file = join(this.dataDir, 'sessions', `${session.id}.json`);
-    const tmp = file + '.tmp';
+    const dir = join(this.dataDir, 'sessions');
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${session.id}.json`);
+    // Unique temp name: two hosts (or a watch restart) otherwise delete each other's .tmp and rename throws ENOENT on Windows.
+    const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(session), { mode: 0o600 });
-    renameSync(tmp, file);
+    let last: unknown;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        renameSync(tmp, file);
+        return;
+      } catch (error) {
+        last = error;
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') break;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * (attempt + 1));
+      }
+    }
+    throw last;
   }
   list(): SessionSummary[] {
     return [...this.sessions.values()]

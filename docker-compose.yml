@@ -1,0 +1,29 @@
+services:
+  pi-researcher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        BASE_IMAGE: ${BASE_IMAGE:-node:22-bookworm}
+    image: pi-researcher-backend:1
+    container_name: pi-researcher
+    ports:
+      - "3001:3001"   # 纯后端 API
+    environment:
+      API_HOST: 0.0.0.0
+      # 前端独立部署且直连本 API 时，填它的具体来源，逗号分隔；走同源反代则留空
+      # API_ALLOWED_ORIGINS: "http://192.168.23.x:8080,https://your-frontend.example"
+      # 密钥走挂载的 .env（BLSC_API_KEY），或在此显式覆盖
+      # 研究工作区放进 pin_data 卷（与 drafts 同一文件系统），否则定稿 rename 会 EXDEV 跨设备失败
+      GEWU_WORKSPACE_DIR: .pi/web/workspace
+    volumes:
+      - ./:/app                          # 代码挂载（纯后端，不需要 web/dist）
+      - pin_pkg_nm:/app/package/node_modules   # Linux 依赖与宿主机 Windows 依赖隔离
+      - pin_web_nm:/app/web/node_modules
+      - pin_data:/app/.pi                      # 容器内独立的 pi 配置/会话数据/工作区
+    restart: unless-stopped
+
+volumes:
+  pin_pkg_nm:
+  pin_web_nm:
+  pin_data:

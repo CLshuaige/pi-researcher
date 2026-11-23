@@ -1,17 +1,18 @@
-import { delimiter, resolve } from 'node:path';
+import { delimiter, resolve, sep } from 'node:path';
 
 /** Avoid borrowing Python environments from the shell that launched the web host. */
 export function workspaceEnvironment(input: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env = { ...input };
   const inherited = [env.VIRTUAL_ENV, env.CONDA_PREFIX].filter(Boolean) as string[];
-  env.PATH = (env.PATH || '/usr/local/bin:/usr/bin:/bin')
-    .split(':')
+  const boundary = sep === '\\' ? '\\\\' : '/';
+  env.PATH = (env.PATH || (sep === '\\' ? '' : '/usr/local/bin:/usr/bin:/bin'))
+    .split(delimiter)
     .filter(
       (entry) =>
-        !inherited.some((prefix) => entry === prefix || entry.startsWith(prefix + '/')) &&
-        !/(?:^|\/)(?:\.venv|venv|(?:mini|ana)conda\d*|condabin)(?:\/|$)/i.test(entry),
+        !inherited.some((prefix) => entry === prefix || entry.startsWith(prefix + sep)) &&
+        !new RegExp(`(?:^|${boundary})(?:\\.venv|venv|(?:mini|ana)conda\\d*|condabin)(?:${boundary}|$)`, 'i').test(entry),
     )
-    .join(':');
+    .join(delimiter);
   for (const key of [
     'VIRTUAL_ENV',
     'VIRTUAL_ENV_PROMPT',

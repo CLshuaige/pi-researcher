@@ -30,8 +30,9 @@ const { app, service } = await createApp(
   resolve(root, process.env.GEWU_DATA_DIR || '.pi/web'),
 );
 const port = Number(process.env.API_PORT || 3001);
-const server = app.listen(port, '127.0.0.1', () =>
-  console.log(`格悟 API，http://127.0.0.1:${port}`),
+const host = process.env.API_HOST || '127.0.0.1';
+const server = app.listen(port, host, () =>
+  console.log(`格悟 API，http://${host}:${port}`),
 );
 // Rebind persisted native runs after the server can already serve its UI.
 void service.resumeAfterRestart().catch(error => console.error('研究自动接续失败：', error));

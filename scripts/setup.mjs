@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -47,15 +47,18 @@ const run = (command, args) => {
   if (result.error || result.status !== 0)
     throw result.error || new Error(`${command} exited with ${result.status}`);
 };
+// Node 22 on Windows rejects spawning npm.cmd (EINVAL). Run npm's JS entry with node instead.
+const runNpm = (args) => {
+  if (process.platform !== "win32") {
+    run("npm", args);
+    return;
+  }
+  const cli = join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+  run(process.execPath, [cli, ...args]);
+};
 if (!check) {
   for (const dir of ["package", "web"])
-    run(process.platform === "win32" ? "npm.cmd" : "npm", [
-      "ci",
-      "--prefix",
-      dir,
-      "--no-audit",
-      "--no-fund",
-    ]);
+    runNpm(["ci", "--prefix", dir, "--no-audit", "--no-fund"]);
   const cli = join(
     root,
     "package/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
@@ -68,7 +71,7 @@ if (!check) {
     "npm:@duskmoon/pi-academic-search@0.1.1",
     "npm:pi-arxivist@0.1.7",
   ]) {
-    run(process.execPath, [cli, "install", "--local", source]);
+    run(process.execPath, [cli, "install", "--local", "--approve", source]);
   }
   const agent = join(root, ".pi/agent");
   mkdirSync(agent, { recursive: true });
@@ -78,15 +81,7 @@ if (!check) {
       join(agent, "models.json"),
     );
   if (process.argv.includes("--browser"))
-    run("npm", [
-      "--prefix",
-      "web",
-      "exec",
-      "--",
-      "playwright",
-      "install",
-      "chromium",
-    ]);
+    runNpm(["--prefix", "web", "exec", "--", "playwright", "install", "chromium"]);
 }
 patchSubagentTimeouts();
 for (const dir of ["package", "web"]) {

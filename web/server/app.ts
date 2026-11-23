@@ -38,6 +38,10 @@ export async function createApp(root: string, dataDir: string) {
   const app = express();
   app.disable('x-powered-by');
   // This is a local, single-user host. Same-origin writes prevent drive-by browser requests.
+  const extraOrigins = (process.env.API_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
   app.use((req, res, next) => {
     const origin = req.get('origin');
     // Allow same-origin and local dev server requests
@@ -48,9 +52,19 @@ export async function createApp(root: string, dataDir: string) {
       `https://${host}`,
       'http://localhost:5173',
       'http://127.0.0.1:5173',
+      ...extraOrigins,
     ];
     if (origin && !allowedOrigins.includes(origin))
       return res.status(403).json({ error: '仅接受同源请求' });
+    if (origin && allowedOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      if (req.method === 'OPTIONS') {
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        return res.status(204).end();
+      }
+    }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     next();
   });
