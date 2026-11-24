@@ -343,14 +343,17 @@ export class PresentationManager {
   async visible(s: StoredSession, visible: boolean, viewer = 'default') {
     if (!this.store.sessions.has(s.id) || this.closed) return;
     const e = this.entry(s.id);
-    if (visible) e.viewers.add(viewer);
-    else e.viewers.delete(viewer);
-    e.visible = e.viewers.size > 0;
-    if (!e.visible) await this.suspend(s);
-    else {
+    if (visible) {
+      e.viewers.add(viewer);
+      e.visible = true;
       e.paused = false;
       await this.state(s);
       await this.observe(s);
+    } else {
+      // Closing the panel must not abort in-flight boards or pause generation; it only stops
+      // counting viewers so previews can be throttled. Generation continues to completion.
+      e.viewers.delete(viewer);
+      e.visible = e.viewers.size > 0;
     }
   }
   async enable(s: StoredSession) {
@@ -566,7 +569,9 @@ export class PresentationManager {
   }
   private async collect(s: StoredSession, e: Entry) {
     const epoch = e.epoch;
-    if (!e.visible || e.paused || !e.state.enabled || this.closed || this.blocked(s)) return;
+    // Generation is driven by stage completion (observe on every refresh), not by whether the
+    // presentation panel happens to be open; visibility only affects emit/scheduling of previews.
+    if (e.paused || !e.state.enabled || this.closed || this.blocked(s)) return;
     let preserved = false;
     for (const stage of s.workflow.nodes) {
       const holder = this.holder(s, stage);
@@ -583,7 +588,7 @@ export class PresentationManager {
           } catch {
             /* Retain legacy reading without calling the model. */
           }
-          if (epoch !== e.epoch || e.paused || !e.visible || this.closed) return;
+          if (epoch !== e.epoch || e.paused || this.closed) return;
         }
       }
       e.state.facts[stage.id] = {
@@ -607,7 +612,7 @@ export class PresentationManager {
         try {
           snapshot = await this.snapshot(s, stage, version, inputKey);
         } catch (error) {
-          if (epoch !== e.epoch || e.paused || !e.visible || this.closed) return;
+          if (epoch !== e.epoch || e.paused || this.closed) return;
           this.board(s, stage.id, version.id, {
             status: 'failed',
             inputKey,
@@ -619,7 +624,7 @@ export class PresentationManager {
           await this.save(s);
           continue;
         }
-        if (epoch !== e.epoch || e.paused || !e.visible || this.closed || this.blocked(s)) return;
+        if (epoch !== e.epoch || e.paused || this.closed || this.blocked(s)) return;
         e.seen.set(key, inputKey);
         e.desired.set(key, snapshot);
         this.board(s, stage.id, version.id, {
@@ -827,7 +832,6 @@ export class PresentationManager {
   private schedule(s: StoredSession) {
     const e = this.entry(s.id);
     if (
-      !e.visible ||
       e.paused ||
       !e.state.enabled ||
       e.active ||
@@ -851,7 +855,6 @@ export class PresentationManager {
       this.activeCount >= 2 ||
       this.blocked(s) ||
       e.active ||
-      !e.visible ||
       e.paused ||
       this.closed ||
       !e.desired.size
@@ -973,6 +976,15 @@ export class PresentationManager {
                 if ((await this.fingerprint(s, path)) !== fingerprint)
                   throw new Error('读取的研究材料已变化，保留上一版展板。');
               const clean = cleanBoard(html, snapshot, true);
+              // Reject a skeleton that was never filled in; "占位" as a word is a legitimate
+              // materials term (site occupancy), so gate on near-empty content instead.
+              const visibleText = clean
+                .replace(/<[^>]*>/g, '')
+                .replace(/&[a-z#0-9]+;/gi, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+              if (visibleText.length < 30 && clean.length < 400)
+                throw new Error('展板仍是未填充的空骨架，请填入内容后再发布。');
               const ids = new Set(
                 [...clean.matchAll(/data-(?:source|asset)="([a-f0-9]{12})"/g)].map(
                   (match) => match[1],

@@ -166,6 +166,9 @@ export async function createApp(root: string, dataDir: string) {
       );
     send();
     const off = service.subscribe(s.id, send);
+    // Opening a session drives presentation generation so boards interrupted by a restart
+    // self-heal without needing the panel open or a manual retry.
+    void service.presentation.observe(s).catch(() => {});
     void service.presentation
       .state(s)
       .then((state) => {
