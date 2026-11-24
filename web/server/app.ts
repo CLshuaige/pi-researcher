@@ -3,7 +3,7 @@ import { readModelConfiguration, readUserSettings, writeUserSettings } from './u
 import express, { type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import archiver from 'archiver';
-import { existsSync, rmSync } from 'node:fs';
+import { createReadStream, existsSync, rmSync } from 'node:fs';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -375,7 +375,7 @@ export async function createApp(root: string, dataDir: string) {
     );
     res.json({ path, name: displayFilename(path) });
   });
-  app.get('/api/sessions/:id/files/preview', async (req, res) => {
+  app.get('/api/sessions/:id/files/preview', async (req, res, next) => {
     const s = session(req);
     const path = await resolveFileReference(
       service.store.workspace(s.id),
@@ -384,7 +384,13 @@ export async function createApp(root: string, dataDir: string) {
     // Image files: serve inline for preview
     if (/\.(png|jpe?g|gif|webp|pdf)$/i.test(path)) {
       const target = await safePath(service.store.workspace(s.id), path);
-      return res.sendFile(target);
+      // Express 5 sendFile 404s on non-ASCII paths; stream the file instead.
+      const info = await stat(target);
+      res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(displayFilename(path))}`);
+      res.setHeader('Content-Length', info.size);
+      res.type(displayFilename(path));
+      createReadStream(target).on('error', next).pipe(res);
+      return;
     }
     const full = await safePath(service.store.workspace(s.id), path);
     const info = await stat(full);
@@ -412,7 +418,7 @@ export async function createApp(root: string, dataDir: string) {
     await service.refresh(s);
     res.json({ ok: true });
   });
-  app.get('/api/sessions/:id/files/download', async (req, res) => {
+  app.get('/api/sessions/:id/files/download', async (req, res, next) => {
     const s = session(req);
     const workspace = service.store.workspace(s.id);
     const path = String(req.query.path || '');
@@ -420,7 +426,18 @@ export async function createApp(root: string, dataDir: string) {
       const resolved = await resolveFileReference(workspace, path);
       const target = await safePath(workspace, resolved);
       const info = await stat(target);
-      if (info.isFile()) return res.download(target, displayFilename(resolved));
+      if (info.isFile()) {
+        // Express 5 sendFile/download 404s on non-ASCII paths; stream instead.
+        const name = displayFilename(resolved);
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+        );
+        res.setHeader('Content-Length', info.size);
+        res.type(name);
+        createReadStream(target).on('error', next).pipe(res);
+        return;
+      }
     }
     const tree = await listArtifacts(workspace);
     const files = flattenFiles(tree).filter((f) => !path || f.path.startsWith(path + '/'));
