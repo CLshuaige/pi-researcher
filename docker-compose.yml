@@ -16,6 +16,22 @@ services:
       # 密钥走挂载的 .env（BLSC_API_KEY），或在此显式覆盖
       # 研究工作区放进 pin_data 卷（与 drafts 同一文件系统），否则定稿 rename 会 EXDEV 跨设备失败
       GEWU_WORKSPACE_DIR: .pi/web/workspace
+      # ── 门户鉴权（与旧版 ai_researcher 共用 ai_researcher_session 登录态）──
+      # 默认开启；本地开发没有门户 cookie 时设 PORTAL_AUTH_DISABLED=1
+      PORTAL_AUTH_DISABLED: ${PORTAL_AUTH_DISABLED:-0}
+      # 门户登录态 Redis（db2 + login_tokens: 前缀）。两套坐标都可用，选哪套改 .env：
+      #   A 公网 182.18.90.74:30088 + 48 位密码（默认，与旧版 ai_researcher/.env 一致）
+      #   B 内网 192.168.23.160:30379 无密码（旧版 k8s patch-portal-auth.yaml 的注入值）
+      # 密码只写进 gitignored 的 .env，不要落在这个文件里
+      REDIS_HOST: ${REDIS_HOST:-182.18.90.74}
+      REDIS_PORT: ${REDIS_PORT:-30088}
+      REDIS_DB: ${REDIS_DB:-2}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_LOGIN_TOKEN_PREFIX: ${REDIS_LOGIN_TOKEN_PREFIX:-login_tokens:}
+      # 留空则用与旧版相同的默认密钥；门户改密钥时只改这里，不用重新构建镜像
+      PORTAL_JWT_SECRET: ${PORTAL_JWT_SECRET:-}
+      # 数据隔离：升级前那些没有归属的历史记录划给哪个门户用户（填 user_id 或账号名）；留空则对所有人隐藏
+      GEWU_DEFAULT_OWNER: ${GEWU_DEFAULT_OWNER:-}
     volumes:
       - ./:/app                          # 代码挂载（纯后端，不需要 web/dist）
       - pin_pkg_nm:/app/package/node_modules   # Linux 依赖与宿主机 Windows 依赖隔离

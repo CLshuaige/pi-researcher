@@ -4,7 +4,7 @@ import { Slider } from '@animate-ui/react/primitives/radix-ui/slider';
 import { Switch } from './ui/animated';
 import { Checkbox, IntegerInput } from './ui/fields';
 import { SettingsDialog } from './SettingsDialog';
-import { api } from '../api';
+import { API_BASE, api } from '../api';
 import { useCallback, useEffect, useState } from 'react';
 import {
   LoaderCircle,
@@ -121,7 +121,7 @@ export function SettingsPanel({
     setLoading(true);
     try {
       if (sessionId) {
-        const res = await fetch(`/api/sessions/${sessionId}/config/research-modules`);
+        const res = await fetch(`${API_BASE}/sessions/${sessionId}/config/research-modules`);
         const data = await res.json();
         if (data.value && Object.keys(data.value).length) {
           applyConfig(data.value);

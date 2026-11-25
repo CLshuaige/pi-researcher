@@ -8,6 +8,8 @@ import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ResearchService } from './service.ts';
+import { legacyOwner, ownedBy } from './store.ts';
+import { API_PREFIX, portalAuth } from './portal-auth.ts';
 import {
   displayFilename,
   flattenFiles,
@@ -68,20 +70,32 @@ export async function createApp(root: string, dataDir: string) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     next();
   });
+  const auth = portalAuth();
+  if (auth.enforced) {
+    // 升级前的会话文件没有 userId，不给归属人就会全体不可见，容易被误判成数据被删。
+    const unowned = [...service.store.sessions.values()].filter((s) => !s.userId).length;
+    if (unowned && !legacyOwner())
+      console.warn(
+        `门户鉴权已开启：${unowned} 条历史研究记录暂无归属，需要显示请设 GEWU_DEFAULT_OWNER=<门户 user_id>`,
+      );
+  }
+  app.use(auth.middleware);
   app.use(express.json({ limit: '20mb' }));
   const uploadDir = join(dataDir, 'upload-temp');
   await mkdir(uploadDir, { recursive: true });
   const upload = multer({ dest: uploadDir, limits: { fileSize: 32 * 1024 * 1024, files: 10 } });
-  const session = (req: Request) => service.store.get(String(req.params.id));
-  app.get('/api/settings/user', async (_req, res) =>
-    res.json(await readUserSettings(root, dataDir)),
+  // 归属过滤交给 store：所有 /studioapi/sessions/:id/* 都从 session(req) 取会话，别人的记录一律“会话不存在”。
+  const owner = (req: Request) => (auth.enforced ? auth.user(req) ?? undefined : undefined);
+  const session = (req: Request) => service.store.get(String(req.params.id), owner(req));
+  app.get(`${API_PREFIX}/settings/user`, async (req, res) =>
+    res.json(await readUserSettings(root, dataDir, owner(req)?.userId)),
   );
-  app.put('/api/settings/user', async (req, res) => {
-    const result = await writeUserSettings(root, dataDir, req.body);
+  app.put(`${API_PREFIX}/settings/user`, async (req, res) => {
+    const result = await writeUserSettings(root, dataDir, req.body, owner(req)?.userId);
     await service.bridge.refreshModels();
     res.json(result);
   });
-  app.get('/api/health', async (_req, res) => {
+  app.get(`${API_PREFIX}/health`, async (_req, res) => {
     // Check whether pi CLI is available
     let piAvailable = false;
     try {
@@ -114,11 +128,22 @@ export async function createApp(root: string, dataDir: string) {
       models,
     });
   });
-  app.get('/api/sessions', (_req, res) => res.json(service.store.list()));
+  app.get(`${API_PREFIX}/auth/me`, (req, res) => {
+    const user = auth.user(req);
+    if (!user) return res.status(401).json({ error: 'Not authenticated' });
+    res.json({
+      user_id: user.userId,
+      account: user.account,
+      nickname: user.nickname,
+      user_key: user.userKey,
+    });
+  });
+  app.get(`${API_PREFIX}/sessions`, (req, res) => res.json(service.store.list(owner(req))));
   // Synchronous draft selection is serialized before any configuration I/O.
-  app.post('/api/sessions', async (_req, res) => {
+  app.post(`${API_PREFIX}/sessions`, async (req, res) => {
+    const who = owner(req);
     const s = await service.exclusive('draft', async () => {
-      const draft = service.store.draft();
+      const draft = service.store.draft(who);
       if (!draft.model) {
         const config = await readModelConfiguration(root);
         for (const [provider, value] of Object.entries(config.providers || {})) {
@@ -134,8 +159,8 @@ export async function createApp(root: string, dataDir: string) {
     });
     res.json(service.store.public(s));
   });
-  app.get('/api/sessions/:id', (req, res) => res.json(service.store.public(session(req))));
-  app.patch('/api/sessions/:id', async (req, res) => {
+  app.get(`${API_PREFIX}/sessions/:id`, (req, res) => res.json(service.store.public(session(req))));
+  app.patch(`${API_PREFIX}/sessions/:id`, async (req, res) => {
     const s = session(req);
     const title = String(req.body.title || '')
       .trim()
@@ -144,14 +169,17 @@ export async function createApp(root: string, dataDir: string) {
     await service.exclusive(s.id, () => service.rename(s, title));
     res.json(service.store.public(s));
   });
-  app.delete('/api/sessions/:id', async (req, res) => {
+  app.delete(`${API_PREFIX}/sessions/:id`, async (req, res) => {
     const id = String(req.params.id);
     const s = service.store.sessions.get(id);
+    const who = owner(req);
+    if (s && who && !ownedBy(s, who)) return res.status(404).json({ error: '会话不存在' });
     if (s) await service.exclusive(id, () => service.remove(s));
-    else rmSync(join(service.store.dataDir, 'sessions', `${id}.json`), { force: true });
+    else if (/^[a-zA-Z0-9-]+$/.test(id))
+      rmSync(join(service.store.dataDir, 'sessions', `${id}.json`), { force: true });
     res.json({ ok: true });
   });
-  app.get('/api/sessions/:id/events', (req, res) => {
+  app.get(`${API_PREFIX}/sessions/:id/events`, (req, res) => {
     const s = session(req);
     res.status(200).set({
       'Content-Type': 'text/event-stream',
@@ -188,10 +216,10 @@ export async function createApp(root: string, dataDir: string) {
       offPresentation();
     });
   });
-  app.get('/api/sessions/:id/presentation', async (req, res) =>
+  app.get(`${API_PREFIX}/sessions/:id/presentation`, async (req, res) =>
     res.json(await service.presentation.state(session(req))),
   );
-  app.post('/api/sessions/:id/presentation/visible', async (req, res) => {
+  app.post(`${API_PREFIX}/sessions/:id/presentation/visible`, async (req, res) => {
     await service.presentation.visible(
       session(req),
       req.body.visible === true,
@@ -199,14 +227,14 @@ export async function createApp(root: string, dataDir: string) {
     );
     res.json(await service.presentation.state(session(req)));
   });
-  app.post('/api/sessions/:id/presentation/retry', async (req, res) => {
+  app.post(`${API_PREFIX}/sessions/:id/presentation/retry`, async (req, res) => {
     const s = session(req);
     if (req.body.stageId && !s.workflow.nodes.some((node) => node.id === req.body.stageId))
       return res.status(400).json({ error: '研究阶段不存在' });
     await service.presentation.retry(s, req.body.stageId);
     res.json(await service.presentation.state(s));
   });
-  app.get('/api/sessions/:id/presentation/:stageId', async (req, res) => {
+  app.get(`${API_PREFIX}/sessions/:id/presentation/:stageId`, async (req, res) => {
     res
       .set('Cache-Control', 'no-store')
       .json(
@@ -256,14 +284,14 @@ export async function createApp(root: string, dataDir: string) {
       throw Object.assign(new Error('消息格式无效或超过长度限制'), { status: 400 });
     return text.trim();
   };
-  app.post('/api/sessions/:id/commands', async (req, res) => {
+  app.post(`${API_PREFIX}/sessions/:id/commands`, async (req, res) => {
     const s = session(req);
     if (typeof req.body.command !== 'string' || req.body.command.length > 12000)
       return res.status(400).json({ error: '研究命令格式无效' });
     await service.exclusive(s.id, () => service.command(s, req.body.command));
     res.json(service.store.public(s));
   });
-  app.post('/api/sessions/:id/messages', async (req, res) => {
+  app.post(`${API_PREFIX}/sessions/:id/messages`, async (req, res) => {
     const s = session(req);
     const text = textOf(req.body);
     const requestId = req.body.requestId ?? randomUUID();
@@ -280,19 +308,19 @@ export async function createApp(root: string, dataDir: string) {
     });
     res.status(202).json(service.store.public(s));
   });
-  app.post('/api/sessions/:id/stop', async (req, res) => {
+  app.post(`${API_PREFIX}/sessions/:id/stop`, async (req, res) => {
     const s = session(req);
     await service.exclusive(s.id, () => service.stop(s));
     res.json(service.store.public(s));
   });
-  app.post('/api/sessions/:id/messages/:messageId/edit', async (req, res) => {
+  app.post(`${API_PREFIX}/sessions/:id/messages/:messageId/edit`, async (req, res) => {
     const s = session(req);
     const text = textOf(req.body);
     if (!text) return res.status(400).json({ error: '消息不能为空' });
     await service.exclusive(s.id, () => service.edit(s, String(req.params.messageId), text));
     res.status(202).json(service.store.public(s));
   });
-  app.post('/api/sessions/:id/tools/:toolId/retry', async (req, res) => {
+  app.post(`${API_PREFIX}/sessions/:id/tools/:toolId/retry`, async (req, res) => {
     const s = session(req);
     const instructions = req.body?.instructions;
     if (
@@ -303,14 +331,14 @@ export async function createApp(root: string, dataDir: string) {
     await service.exclusive(s.id, () => service.retry(s, String(req.params.toolId), instructions));
     res.status(202).json(service.store.public(s));
   });
-  app.post('/api/sessions/:id/questions/:questionId', (req, res) => {
+  app.post(`${API_PREFIX}/sessions/:id/questions/:questionId`, (req, res) => {
     const s = session(req);
     const value = String(req.body.value || '').slice(0, 12000);
     service.bridge.answer(s, String(req.params.questionId), value);
     res.json({ ok: true });
   });
   // Model and thinking level control
-  app.post('/api/sessions/:id/model', async (req, res) => {
+  app.post(`${API_PREFIX}/sessions/:id/model`, async (req, res) => {
     const s = session(req);
     const model = String(req.body.model || '');
     if (!model) return res.status(400).json({ error: '模型不能为空' });
@@ -321,7 +349,7 @@ export async function createApp(root: string, dataDir: string) {
       res.status(400).json({ error: (error as Error).message });
     }
   });
-  app.post('/api/sessions/:id/thinking-level', async (req, res) => {
+  app.post(`${API_PREFIX}/sessions/:id/thinking-level`, async (req, res) => {
     const s = session(req);
     const level = String(req.body.level || '');
     if (!level) return res.status(400).json({ error: '思考强度不能为空' });
@@ -333,7 +361,7 @@ export async function createApp(root: string, dataDir: string) {
     }
   });
   app.post(
-    '/api/sessions/:id/uploads',
+    `${API_PREFIX}/sessions/:id/uploads`,
     (req, _res, next) => {
       session(req);
       next();
@@ -370,7 +398,7 @@ export async function createApp(root: string, dataDir: string) {
       res.status(201).json(files);
     },
   );
-  app.get('/api/sessions/:id/files/resolve', async (req, res) => {
+  app.get(`${API_PREFIX}/sessions/:id/files/resolve`, async (req, res) => {
     const s = session(req);
     const path = await resolveFileReference(
       service.store.workspace(s.id),
@@ -378,7 +406,7 @@ export async function createApp(root: string, dataDir: string) {
     );
     res.json({ path, name: displayFilename(path) });
   });
-  app.get('/api/sessions/:id/files/preview', async (req, res, next) => {
+  app.get(`${API_PREFIX}/sessions/:id/files/preview`, async (req, res, next) => {
     const s = session(req);
     const path = await resolveFileReference(
       service.store.workspace(s.id),
@@ -403,7 +431,7 @@ export async function createApp(root: string, dataDir: string) {
     if (buffer.includes(0)) return res.status(415).json({ error: '此文件请下载后查看' });
     res.json({ text: buffer.toString('utf8') });
   });
-  app.put('/api/sessions/:id/files/content', async (req, res) => {
+  app.put(`${API_PREFIX}/sessions/:id/files/content`, async (req, res) => {
     const s = session(req);
     const path = String(req.query.path || '');
     if (
@@ -421,7 +449,7 @@ export async function createApp(root: string, dataDir: string) {
     await service.refresh(s);
     res.json({ ok: true });
   });
-  app.get('/api/sessions/:id/files/download', async (req, res, next) => {
+  app.get(`${API_PREFIX}/sessions/:id/files/download`, async (req, res, next) => {
     const s = session(req);
     const workspace = service.store.workspace(s.id);
     const path = String(req.query.path || '');
@@ -461,7 +489,7 @@ export async function createApp(root: string, dataDir: string) {
     }
     await zip.finalize();
   });
-  app.post('/api/sessions/:id/files/delete', async (req, res) => {
+  app.post(`${API_PREFIX}/sessions/:id/files/delete`, async (req, res) => {
     const s = session(req);
     const workspace = service.store.workspace(s.id);
     const path = String(req.body.path || '');
@@ -478,7 +506,7 @@ export async function createApp(root: string, dataDir: string) {
   });
   // ── Configuration API ──────────────────────────────────────────
   // Read effective config for a session (workspace override > package default)
-  app.get('/api/sessions/:id/config', async (req, res) => {
+  app.get(`${API_PREFIX}/sessions/:id/config`, async (req, res) => {
     const s = session(req);
     const ws = service.store.workspace(s.id);
     const configs = await readAllConfigs(root, ws);
@@ -487,7 +515,7 @@ export async function createApp(root: string, dataDir: string) {
     res.json({ configs, overrides });
   });
   // Read a single config key
-  app.get('/api/sessions/:id/config/:key', async (req, res) => {
+  app.get(`${API_PREFIX}/sessions/:id/config/:key`, async (req, res) => {
     const s = session(req);
     const key = String(req.params.key) as ConfigKey;
     if (!CONFIG_KEYS.includes(key)) return res.status(400).json({ error: `未知的配置项：${key}` });
@@ -497,7 +525,7 @@ export async function createApp(root: string, dataDir: string) {
     res.json({ key, value, overridden });
   });
   // Write (patch) a workspace-level config override
-  app.route('/api/sessions/:id/config/:key').put(saveConfig).patch(saveConfig);
+  app.route(`${API_PREFIX}/sessions/:id/config/:key`).put(saveConfig).patch(saveConfig);
   async function saveConfig(req: Request, res: Response) {
     const s = session(req);
     const key = String(req.params.key) as ConfigKey;
@@ -522,7 +550,7 @@ export async function createApp(root: string, dataDir: string) {
     res.json({ key, value, overridden: true });
   }
   // Remove workspace override → revert to default
-  app.delete('/api/sessions/:id/config/:key', async (req, res) => {
+  app.delete(`${API_PREFIX}/sessions/:id/config/:key`, async (req, res) => {
     const s = session(req);
     const key = String(req.params.key) as ConfigKey;
     if (!CONFIG_KEYS.includes(key)) return res.status(400).json({ error: `未知的配置项：${key}` });
@@ -542,7 +570,7 @@ export async function createApp(root: string, dataDir: string) {
     });
     res.json({ key, value, overridden: false });
   });
-  app.use('/api', (_req, res) => res.status(404).json({ error: '接口不存在' }));
+  app.use(API_PREFIX, (_req, res) => res.status(404).json({ error: '接口不存在' }));
   const dist = join(root, 'web/dist');
   if (existsSync(dist)) {
     app.use(express.static(dist));

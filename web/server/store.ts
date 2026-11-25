@@ -5,12 +5,30 @@ import type { ResearchSession, SessionSummary } from '../shared/types.ts';
 import { defaultWorkflow } from './workflow.ts';
 
 export interface StoredSession extends ResearchSession {
+  /** 门户用户 ID（JWT 的 user_id）。缺省/空串表示升级前的遗留记录，见 legacyOwner。 */
+  userId?: string;
   sessionFile?: string;
   /** Host restart recovery intent; explicit user pause clears it. */
   resumeOnRestart?: boolean;
   /** Workspace directory name (timestamp_projectName), relative to project root. */
   workspaceDir?: string;
 }
+export interface SessionOwner {
+  userId: string;
+  account?: string;
+}
+
+/** 遗留记录（无 userId）划给 GEWU_DEFAULT_OWNER 指定的门户用户，可填 user_id 或账号名；留空则对所有人隐藏。 */
+export function legacyOwner(): string {
+  return (process.env.GEWU_DEFAULT_OWNER || '').trim();
+}
+
+export function ownedBy(session: StoredSession, owner: SessionOwner): boolean {
+  if (session.userId) return session.userId === owner.userId;
+  const claimant = legacyOwner();
+  return !!claimant && (owner.userId === claimant || owner.account === claimant);
+}
+
 export class SessionStore {
   readonly sessions = new Map<string, StoredSession>();
   /** Project root (parent of web/ and package/). */
@@ -67,28 +85,34 @@ export class SessionStore {
       }
     }
   }
-  /** One editable draft per local single-user store; old records and files remain recoverable. */
-  draft(): StoredSession {
+  /**
+   * One editable draft per owner; old records and files remain recoverable.
+   * 草稿按归属精确匹配，不走遗留认领规则——否则启动时那个无归属草稿会被遗留认领人当成自己的新草稿。
+   */
+  draft(owner?: SessionOwner): StoredSession {
+    const userId = owner?.userId ?? '';
     const drafts = [...this.sessions.values()]
-      .filter((s) => s.mode === 'pi' && s.phase === 'draft')
+      .filter((s) => s.mode === 'pi' && s.phase === 'draft' && (s.userId ?? '') === userId)
       .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
     const selected = drafts[0];
     for (const old of drafts.slice(1)) {
       old.phase = 'archived';
       this.save(old);
     }
-    return selected || this.create();
+    return selected || this.create('pi', undefined, owner);
   }
-  get(id: string) {
+  /** 传 owner 即按门户用户过滤；内部调用方（展板、pi 桥接）不传，属宿主视角。 */
+  get(id: string, owner?: SessionOwner) {
     const session = this.sessions.get(id);
-    if (!session || session.phase === 'archived')
+    if (!session || session.phase === 'archived' || (owner && !ownedBy(session, owner)))
       throw Object.assign(new Error('会话不存在'), { status: 404 });
     return session;
   }
-  create(mode: 'pi' | 'demo' = 'pi', id: string = randomUUID()): StoredSession {
+  create(mode: 'pi' | 'demo' = 'pi', id: string = randomUUID(), owner?: SessionOwner): StoredSession {
     const now = Date.now();
     const session: StoredSession = {
       id,
+      userId: owner?.userId || '',
       phase: mode === 'demo' ? 'started' : 'draft',
       title: '新研究',
       createdAt: now,
@@ -128,14 +152,14 @@ export class SessionStore {
     }
     throw last;
   }
-  list(): SessionSummary[] {
+  list(owner?: SessionOwner): SessionSummary[] {
     return [...this.sessions.values()]
-      .filter((s) => s.phase === 'started')
+      .filter((s) => s.phase === 'started' && (!owner || ownedBy(s, owner)))
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .map(({ id, title, updatedAt, mode, status }) => ({ id, title, updatedAt, mode, status }));
   }
   public(session: StoredSession): ResearchSession {
-    const { sessionFile: _, resumeOnRestart: _restart, ...result } = session;
+    const { sessionFile: _, resumeOnRestart: _restart, userId: _userId, ...result } = session;
     return { ...result, workspacePath: this.workspace(session.id) };
   }
   workspace(id: string) {

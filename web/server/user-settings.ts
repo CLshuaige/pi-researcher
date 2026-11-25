@@ -1,7 +1,24 @@
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 const defaults = { profile: { name: '研究者', avatar: '' }, general: { theme: 'light' } };
+/** 门户用户各自一份偏好；无归属（本机开发、历史数据）继续用全局文件。 */
+function settingsPath(dataDir: string, userId: string) {
+  const safe = String(userId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  return safe
+    ? join(dataDir, 'users', safe, 'user-settings.json')
+    : join(dataDir, 'user-settings.json');
+}
+async function readSavedSettings(dataDir: string, userId: string) {
+  for (const path of [settingsPath(dataDir, userId), join(dataDir, 'user-settings.json')]) {
+    try {
+      return JSON.parse(await readFile(path, 'utf8'));
+    } catch {
+      /* 该用户还没存过就退回上一份 */
+    }
+  }
+  return defaults;
+}
 function agentDir(root: string) {
   return resolve(root, process.env.PI_CODING_AGENT_DIR || '.pi/agent');
 }
@@ -18,11 +35,8 @@ export async function readModelConfiguration(root: string) {
   }
   return { providers: {} };
 }
-export async function readUserSettings(root: string, dataDir: string) {
-  let saved = defaults;
-  try {
-    saved = JSON.parse(await readFile(join(dataDir, 'user-settings.json'), 'utf8'));
-  } catch {}
+export async function readUserSettings(root: string, dataDir: string, userId = '') {
+  const saved = await readSavedSettings(dataDir, userId);
   const config = await readModelConfiguration(root);
   return {
     profile: { ...defaults.profile, ...saved.profile },
@@ -36,7 +50,7 @@ export async function readUserSettings(root: string, dataDir: string) {
     }),
   };
 }
-export async function writeUserSettings(root: string, dataDir: string, input: any) {
+export async function writeUserSettings(root: string, dataDir: string, input: any, userId = '') {
   const invalid = () => {
     throw Object.assign(new Error('用户设置格式无效'), { status: 400 });
   };
@@ -79,9 +93,10 @@ export async function writeUserSettings(root: string, dataDir: string, input: an
     await writeFile(path, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
     await chmod(path, 0o600);
   }
-  await mkdir(dataDir, { recursive: true });
+  const settingsFile = settingsPath(dataDir, userId);
+  await mkdir(dirname(settingsFile), { recursive: true, mode: 0o700 });
   await writeFile(
-    join(dataDir, 'user-settings.json'),
+    settingsFile,
     JSON.stringify(
       {
         profile: { name: profile.name.trim(), avatar: profile.avatar },
@@ -92,5 +107,5 @@ export async function writeUserSettings(root: string, dataDir: string, input: an
     ),
     { mode: 0o600 },
   );
-  return readUserSettings(root, dataDir);
+  return readUserSettings(root, dataDir, userId);
 }

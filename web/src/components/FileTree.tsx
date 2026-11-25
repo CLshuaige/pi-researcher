@@ -1,7 +1,7 @@
 import { Reveal } from './ui/animated';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Download, Trash2, Plus, Minus } from 'lucide-react';
-import { api } from '../api';
+import { API_BASE, api } from '../api';
 import { FileIcon } from './FileIcon';
 import type { Artifact } from '../../shared/types';
 
@@ -204,7 +204,7 @@ function TreeRow({
               onClick={async () => {
                 if (!confirm(`确定删除 ${item.name} 吗？`)) return;
                 try {
-                  const result = await fetch(`/api/sessions/${sessionId}/files/delete`, {
+                  const result = await fetch(`${API_BASE}/sessions/${sessionId}/files/delete`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ path: item.path }),

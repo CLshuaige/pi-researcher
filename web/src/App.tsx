@@ -12,7 +12,7 @@ import {
   X,
   LoaderCircle,
 } from 'lucide-react';
-import { api } from './api';
+import { API_BASE, api } from './api';
 import { Sidebar } from './components/Sidebar';
 import { Conversation } from './components/Conversation';
 import { Workflow } from './components/Workflow';
@@ -54,7 +54,7 @@ async function previewContent(sessionId: string, path: string, updatedAt?: numbe
     loading: false,
     ...(/\.(png|jpe?g|gif|webp|pdf)$/i.test(resolved.name)
       ? {
-          url: `/api/sessions/${sessionId}/files/preview?path=${encodeURIComponent(resolved.path)}&v=${updatedAt ?? 0}`,
+          url: `${API_BASE}/sessions/${sessionId}/files/preview?path=${encodeURIComponent(resolved.path)}&v=${updatedAt ?? 0}`,
           content: undefined,
         }
       : { content: (await api.preview(sessionId, resolved.path)).text, url: undefined }),
@@ -321,7 +321,7 @@ export default function App() {
       .catch((error) => {
         if (!cancelled) reportError(error.message);
       });
-    const source = new EventSource(`/api/sessions/${activeId}/events?viewer=${viewer.current}`);
+    const source = new EventSource(`${API_BASE}/sessions/${activeId}/events?viewer=${viewer.current}`);
     source.addEventListener('snapshot', (event) => {
       if (!cancelled) {
         try {

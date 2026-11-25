@@ -17,8 +17,10 @@ import type {
   SingleConfigResponse,
   ThinkingLevel,
 } from '../shared/types';
+/** 接口前缀，与服务端 web/server/portal-auth.ts 的 API_PREFIX 一致。 */
+export const API_BASE = '/studioapi';
 export async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch('/api' + path, {
+  const response = await fetch(API_BASE + path, {
     ...options,
     headers: {
       ...(options?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
@@ -112,7 +114,7 @@ export const api = {
   deleteFile: (id: string, path: string) =>
     post<{ ok: boolean }>(`/sessions/${id}/files/delete`, { path }),
   download: (id: string, path = '') =>
-    `/api/sessions/${id}/files/download?path=${encodeURIComponent(path)}`,
+    `${API_BASE}/sessions/${id}/files/download?path=${encodeURIComponent(path)}`,
   // Config APIs
   getConfigs: (id: string) => request<ConfigResponse>(`/sessions/${id}/config`),
   getConfig: (id: string, key: ConfigKey) =>

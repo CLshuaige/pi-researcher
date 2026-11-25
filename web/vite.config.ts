@@ -20,7 +20,7 @@ export default defineConfig({
       ignored: ['**/tests/**', '**/test-results/**', '**/playwright-report/**'],
     },
     proxy: {
-      '/api': {
+      '/studioapi': {
         target: process.env.VITE_DEV_API || 'http://127.0.0.1:3001',
         // Preserve the browser-facing host for the API's same-origin check.
         changeOrigin: false,

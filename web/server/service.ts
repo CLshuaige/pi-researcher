@@ -49,7 +49,7 @@ export class ResearchService {
   }
   async init() {
     await seedDemo(this.store);
-    this.store.draft();
+    this.store.draft({ userId: '' });
     for (const s of this.store.sessions.values()) if (s.phase !== 'archived') await this.refresh(s);
   }
   async resumeAfterRestart() {
