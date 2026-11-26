@@ -39,26 +39,37 @@ export async function createApp(root: string, dataDir: string) {
   await service.init();
   const app = express();
   app.disable('x-powered-by');
-  // This is a local, single-user host. Same-origin writes prevent drive-by browser requests.
+  // 反向代理（含 dev 代理的 changeOrigin）会改写甚至抹掉端口，所以同源只看主机名。
+  // 内网主机的页面视为自己人；公网页面仍拦，drive-by 写请求这层防护保持不变。
   const extraOrigins = (process.env.API_ALLOWED_ORIGINS || '')
     .split(',')
     .map((entry) => entry.trim())
     .filter(Boolean);
+  const hostOf = (value: string) => {
+    const normalized = /^https?:\/\//i.test(value) ? value : `http://${value}`;
+    try {
+      return new URL(normalized).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    } catch {
+      return '';
+    }
+  };
+  const isPrivateHost = (hostname: string) =>
+    /^(127\.|localhost|\[::1\]|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostname);
+  const extraHosts = extraOrigins.map(hostOf);
   app.use((req, res, next) => {
     const origin = req.get('origin');
-    // Allow same-origin and local dev server requests
-    const host = req.get('host');
-    const allowedOrigins = [
-      `${req.protocol}://${host}`,
-      `http://${host}`,
-      `https://${host}`,
-      'http://localhost:5173',
-      'http://127.0.0.1:5173',
-      ...extraOrigins,
-    ];
-    if (origin && !allowedOrigins.includes(origin))
-      return res.status(403).json({ error: '仅接受同源请求' });
-    if (origin && allowedOrigins.includes(origin)) {
+    if (origin) {
+      const originHost = hostOf(origin);
+      const selfHosts = [req.get('host'), req.get('x-forwarded-host')]
+        .filter(Boolean)
+        .map((value) => hostOf(String(value)));
+      const allowed =
+        !!originHost &&
+        (selfHosts.includes(originHost) ||
+          isPrivateHost(originHost) ||
+          extraOrigins.includes(origin) ||
+          extraHosts.includes(originHost));
+      if (!allowed) return res.status(403).json({ error: '仅接受同源请求' });
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       if (req.method === 'OPTIONS') {
