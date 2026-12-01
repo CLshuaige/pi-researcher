@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { syncModelConfiguration } from "./sync-models.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const [major, minor] = process.versions.node.split(".").map(Number);
@@ -70,13 +71,7 @@ if (!check) {
   ]) {
     run(process.execPath, [cli, "install", "--local", source]);
   }
-  const agent = join(root, ".pi/agent");
-  mkdirSync(agent, { recursive: true });
-  if (!existsSync(join(agent, "models.json")))
-    copyFileSync(
-      join(root, "package/config/models.json"),
-      join(agent, "models.json"),
-    );
+  await syncModelConfiguration(root);
   if (process.argv.includes("--browser"))
     run("npm", [
       "--prefix",
