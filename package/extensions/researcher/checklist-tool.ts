@@ -189,10 +189,12 @@ function acceptanceProblems(store: ChecklistStore, m: ResearchModule): string[] 
 
 export function checklistRecovery(store: ChecklistStore, error: unknown, attempted?: ChecklistArguments) {
   let currentRevision: number | undefined; let currentModuleId: string | undefined; let nextAction = 'read';
+  let retryTemplate: object | undefined;
+  let initializationRequirements: object | undefined;
   let acceptanceRequirements: object | undefined;
   let resolveRequirements: object | undefined;
+  let resolveHasNoPendingInstructions = false;
   let planningRequirements: object | undefined;
-  let initialPlanRecovery = false;
   try {
     const c = store.read(); currentRevision = c?.revision;
     const m = c && currentModule(c); currentModuleId = m?.id;
@@ -203,25 +205,63 @@ export function checklistRecovery(store: ChecklistStore, error: unknown, attempt
         instruction: 'This start is already satisfied. Continue from the latest checklist state; do not repeat it.',
       } };
     }
-    if (!c) nextAction = 'init';
-    if (attempted?.action === 'plan' && c && attempted.expectedRevision !== c.revision) nextAction = 'read';
     const errorMessage = (error instanceof Error ? error.message : String(error)).replace(/^Error: /, '');
-    if (c && attempted?.action === 'plan' && c.modules.length === 0 &&
-      /^(plan requires modules:|Invalid|Validation failed|Use research_plan)/.test(errorMessage) &&
-      attempted.expectedRevision === c.revision) {
-      initialPlanRecovery = true;
-      nextAction = 'research_plan';
-      const retryTemplate = {
-        expectedRevision: c.revision, reason: attempted.reason!,
-        modules: attempted.modules?.length ? attempted.modules : [{ id: 'M1', objective: '', skills: [], criteria: [], dependencies: [] }],
+    const expectedRevision = attempted?.expectedRevision;
+    if (!c) {
+      nextAction = 'init';
+      const objective = typeof attempted?.objective === 'string' ? attempted.objective.trim() : '';
+      const missingFields = [
+        ...(attempted?.action === undefined ? ['action'] : []),
+        ...(attempted?.objective === undefined ? ['objective'] : []),
+      ];
+      const invalidFields = [
+        ...(attempted?.action !== undefined && attempted.action !== 'init' ? ['action'] : []),
+        ...(attempted?.objective !== undefined && !objective ? ['objective'] : []),
+      ];
+      const retryTemplate = { action: 'init', objective };
+      initializationRequirements = {
+        requiredFields: ['action', 'objective'], missingFields, invalidFields,
+        retryTemplate, templateNeedsCompletion: !objective,
+        pendingInstructions: store.readInbox(),
+        instruction: 'Checklist is not initialized. Fill objective from the actual user request or pendingInstructions; do not invent or expand the research goal. Submit exactly one research_checklist call with action=init and objective, then follow the returned checklist state. Recovery does not initialize it automatically.',
       };
+    }
+    if (c && (errorMessage.startsWith('Revision conflict:') ||
+      (typeof expectedRevision === 'number' && Number.isInteger(expectedRevision) && expectedRevision >= 1 && expectedRevision !== c.revision))) {
+      nextAction = 'read';
+      retryTemplate = { action: 'read' };
+      return { error: String(error), recovery: {
+        required: true, nextAction, currentRevision, currentModuleId, retryTemplate,
+        instruction: 'A checklist revision conflict occurred. First call research_checklist with action=read and inspect the latest state. Re-evaluate which operation is still needed and rebuild its arguments from that state; do not replay a mutation template or overwrite concurrent progress.',
+      } };
+    }
+    if (c && attempted?.action === 'plan' && c.modules.length === 0 &&
+      /^(plan requires modules:|Invalid research_plan arguments|Invalid arguments\.|Validation failed|Use research_plan|Mutation requires expectedRevision and nonempty reason)/.test(errorMessage)) {
+      nextAction = 'research_plan';
+      const reason = typeof attempted.reason === 'string' ? attempted.reason.trim() : '';
+      const modules = Array.isArray(attempted.modules) && attempted.modules.length
+        ? attempted.modules
+        : [{ id: 'M1', objective: '', skills: [], criteria: [], dependencies: [] }];
+      const retryTemplate = {
+        expectedRevision: c.revision, reason, modules,
+      };
+      const missingFields = [
+        ...(attempted.expectedRevision === undefined ? ['expectedRevision'] : []),
+        ...(attempted.reason === undefined ? ['reason'] : []),
+        ...(attempted.modules === undefined ? ['modules'] : []),
+      ];
+      const invalidFields = [
+        ...(attempted.expectedRevision !== undefined && (!Number.isInteger(attempted.expectedRevision) || attempted.expectedRevision < 1) ? ['expectedRevision'] : []),
+        ...(attempted.reason !== undefined && !reason ? ['reason'] : []),
+        ...(attempted.modules !== undefined && (!Array.isArray(attempted.modules) || !attempted.modules.length || !attempted.modules.every(module => Value.Check(Definition, module))) ? ['modules'] : []),
+      ];
       planningRequirements = {
         objective: c.objective,
         requiredFields: ['expectedRevision', 'reason', 'modules'],
-        missingFields: attempted.modules?.length ? [] : ['modules'], moduleRequiredFields: ['id', 'objective', 'skills', 'criteria'],
+        missingFields, invalidFields, moduleRequiredFields: ['id', 'objective', 'skills', 'criteria'],
         allowedSkills: ModuleSchema.properties.skills.items.anyOf.map(skill => skill.const),
         retryTemplate, templateNeedsCompletion: true,
-        instruction: 'Use the actual research request to choose the number and order of modules, fill every module objective and nonempty criteria array, and choose skills from allowedSkills and appropriate dependencies. Internal -single skills cannot be bound to Checklist stages. Changing reason/title does not plan research. Empty objective or acceptance criteria cannot pass validation. Complete the template, then submit through research_plan; do not initialize again. Recovery never submits the plan automatically.',
+        instruction: 'Complete this initial plan using the actual research request. Fill every module objective and nonempty criteria array, and choose skills from allowedSkills and appropriate dependencies. Internal -single skills cannot be bound to Checklist stages. Changing reason/title alone does not plan research. Fill a nonempty reason. This is the research_plan tool, so do not include an action field. Empty objective or acceptance criteria cannot pass validation. Do not initialize again; recovery never submits the plan automatically.',
       };
     }
     if (attempted?.action === 'plan' && c && c.modules.length > 0) {
@@ -235,6 +275,7 @@ export function checklistRecovery(store: ChecklistStore, error: unknown, attempt
     }
     if (attempted?.action === 'resolve' && c) {
       const pendingInstructions = c.control.instructions.filter(i => !i.resolution);
+      resolveHasNoPendingInstructions = pendingInstructions.length === 0;
       resolveRequirements = {
         pendingInstructions,
         requiredFields: ['action', 'expectedRevision', 'reason', 'instructionId', ...(c.modules.length && !m ? ['response'] : [])],
@@ -273,7 +314,21 @@ export function checklistRecovery(store: ChecklistStore, error: unknown, attempt
       };
     }
   } catch { nextAction = 'repair'; }
-  return { error: String(error), recovery: { required: true, nextAction, currentRevision, currentModuleId, ...(planningRequirements ? { planningRequirements } : {}), ...(resolveRequirements ? { resolveRequirements } : {}), ...(acceptanceRequirements ? { acceptanceRequirements } : {}), instruction: initialPlanRecovery ? 'Complete planningRequirements.retryTemplate using the research objective and submit it with research_plan. Do not change checklist JSON directly; recovery does not submit the plan for you.' : 'Read current state, correct arguments using action: help, then retry once. Do not edit JSON directly.' } };
+  let instruction: string;
+  if (nextAction === 'init') {
+    instruction = 'Follow initializationRequirements.retryTemplate, filling objective from the actual user request or pendingInstructions. Submit only research_checklist action=init, then follow its returned state. Do not invent the objective or edit checklist JSON.';
+  } else if (nextAction === 'research_plan') {
+    instruction = 'Complete planningRequirements.retryTemplate and submit it through research_plan. This tool does not take an action field. Do not initialize again or edit checklist JSON.';
+  } else if (nextAction === 'repair') {
+    retryTemplate = { action: 'repair' };
+    instruction = 'Checklist state could not be read. Submit research_checklist with action=repair to restore the last committed snapshot; the rejected content is preserved. Then read the state and reconcile. Do not edit checklist JSON.';
+  } else {
+    retryTemplate = { action: 'read' };
+    instruction = resolveHasNoPendingInstructions
+      ? 'Read the latest state with research_checklist action=read and follow its nextAction. There are no pending instructions. Only call resolve again if there is a pending instruction to resolve.'
+      : 'First submit research_checklist with action=read to obtain the latest state. This read does not resolve the failed operation. Then correct and resubmit that operation using the current state and any acceptanceRequirements, resolveRequirements or planningRequirements below. Help is optional protocol lookup only; it does not repair the failed call. Do not edit checklist JSON.';
+  }
+  return { error: String(error), recovery: { required: true, nextAction, currentRevision, currentModuleId, ...(retryTemplate ? { retryTemplate } : {}), ...(initializationRequirements ? { initializationRequirements } : {}), ...(planningRequirements ? { planningRequirements } : {}), ...(resolveRequirements ? { resolveRequirements } : {}), ...(acceptanceRequirements ? { acceptanceRequirements } : {}), instruction } };
 }
 
 function isSatisfiedStartRecovery(store: ChecklistStore, current: Checklist, error: unknown, attempted?: ChecklistArguments): boolean {

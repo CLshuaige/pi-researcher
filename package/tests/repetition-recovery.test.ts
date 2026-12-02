@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +12,7 @@ import { applyChecklistAction, checklistRecovery } from '../extensions/researche
 import reportGuard, { reportHandoff } from '../extensions/researcher/boundaries.ts';
 import { processIdentity } from '../extensions/researcher/store.ts';
 
-function setup(t: TestContext) {
+function setup(t: TestContext, initialized = true) {
   const root = mkdtempSync(join(tmpdir(), 'research-repetition-'));
   const hooks: Record<string, any> = {}, events: Record<string, any> = {}, tools: Record<string, any> = {};
   const branch: any[] = [];
@@ -36,13 +36,15 @@ function setup(t: TestContext) {
   };
   const controller = new ResearchController(api, runner);
   const store = new ChecklistStore(root);
-  let c = store.initialize('Review precipitation forecasting methods');
-  c = applyChecklistAction(store, {
-    action: 'plan', reason: 'Test plan', expectedRevision: c.revision,
-    modules: [{ id: 'M1', objective: 'Review planner deliverables', skills: ['research-method'],
-      criteria: ['Verify the proposed methods'], dependencies: [] }],
-  })!;
-  applyChecklistAction(store, { action: 'start', reason: 'Test start', moduleId: 'M1', expectedRevision: c.revision });
+  if (initialized) {
+    let c = store.initialize('Review precipitation forecasting methods');
+    c = applyChecklistAction(store, {
+      action: 'plan', reason: 'Test plan', expectedRevision: c.revision,
+      modules: [{ id: 'M1', objective: 'Review planner deliverables', skills: ['research-method'],
+        criteria: ['Verify the proposed methods'], dependencies: [] }],
+    })!;
+    applyChecklistAction(store, { action: 'start', reason: 'Test start', moduleId: 'M1', expectedRevision: c.revision });
+  }
   controller.bind();
   controller.activate(ctx);
   t.after(async () => { await controller.pause('Session shutdown', 'stopped', false); rmSync(root, { recursive: true, force: true }); });
@@ -77,6 +79,162 @@ function setup(t: TestContext) {
   return { root, hooks, events, tools, branch, ctx, api, controller, store, turn, endTurn, settle, call, prime,
     startChild, finishChild, job, wait, messages, executions: () => executions, aborts: () => aborts };
 }
+
+test('empty SDK calls get an explicit init template and retain the three-failure pause', async t => {
+  const h = setup(t, false);
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    h.turn();
+    const id = `empty-init-${attempt}`;
+    const args = {};
+    const call = { type: 'toolCall' as const, id, name: 'research_checklist', arguments: args };
+    h.hooks.message_end({ message: { role: 'assistant', content: [call] } }, h.ctx);
+    let error = '';
+    assert.throws(() => validateToolArguments(h.tools.research_checklist, call), caught => {
+      error = String(caught); return /action/.test(error);
+    });
+    const result = h.hooks.message_end({ message: { role: 'toolResult', toolName: 'research_checklist',
+      toolCallId: id, isError: true, content: [{ type: 'text', text: error }] } }, h.ctx);
+    const recovery = result.message.details.recovery;
+    assert.equal(recovery.nextAction, 'init');
+    assert.deepEqual(recovery.initializationRequirements.retryTemplate, { action: 'init', objective: '' });
+    assert.equal(recovery.initializationRequirements.templateNeedsCompletion, true);
+    assert.ok(recovery.initializationRequirements.missingFields.includes('action'));
+    assert.ok(recovery.initializationRequirements.missingFields.includes('objective'));
+    assert.doesNotMatch(recovery.instruction, /correct arguments using action: help/);
+    assert.equal(recovery.repeatedAttempts, attempt);
+    assert.equal(recovery.pauseAfterTurn, attempt === 3);
+    const checkpoint = JSON.parse(h.controller.checkpoint(h.ctx));
+    assert.equal(checkpoint.nextAction, 'init');
+    assert.equal(checkpoint.checklistRecovery.nextAction, 'init');
+    assert.equal(h.store.read(), undefined, 'recovery must not initialize automatically');
+    const fixed = { ...recovery.initializationRequirements.retryTemplate, objective: 'Reproduce cloud-seeding statistics from supplied public data' };
+    assert.doesNotThrow(() => validateToolArguments(h.tools.research_checklist, { ...call, arguments: fixed }));
+    await h.endTurn();
+  }
+  assert.equal(h.controller.active, false);
+});
+
+test('initial plan recovery lists every missing field and keeps incomplete values explicit', t => {
+  const root = mkdtempSync(join(tmpdir(), 'research-plan-fields-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new ChecklistStore(root);
+  const initial = store.initialize('Reproduce cloud-seeding statistics');
+  const before = JSON.stringify(store.read());
+  const result = checklistRecovery(store, 'Validation failed for tool "research_plan"', { action: 'plan' } as any) as any;
+  const recovery = result.recovery;
+  assert.equal(recovery.nextAction, 'research_plan');
+  assert.deepEqual(new Set(recovery.planningRequirements.missingFields), new Set(['expectedRevision', 'reason', 'modules']));
+  const template = recovery.planningRequirements.retryTemplate;
+  assert.equal(template.expectedRevision, initial.revision);
+  assert.equal(template.reason, '');
+  assert.equal(template.action, undefined, 'research_plan does not accept action');
+  assert.equal(recovery.planningRequirements.templateNeedsCompletion, true);
+  assert.equal(JSON.stringify(store.read()), before);
+  const missingMutation = checklistRecovery(store, 'Mutation requires expectedRevision and nonempty reason. Read first.', { action: 'plan' } as any) as any;
+  assert.equal(missingMutation.recovery.nextAction, 'research_plan');
+  const invalidRevision = checklistRecovery(store, 'Validation failed for tool "research_plan"', { action: 'plan', expectedRevision: 'old' } as any) as any;
+  assert.equal(invalidRevision.recovery.nextAction, 'research_plan');
+  assert.ok(invalidRevision.recovery.planningRequirements.invalidFields.includes('expectedRevision'));
+  assert.throws(() => applyChecklistAction(store, { ...template, action: 'plan' }), /Invalid|reason/);
+  const planned = applyChecklistAction(store, { action: 'plan', expectedRevision: template.expectedRevision,
+    reason: 'Plan a minimal reproducible statistical check',
+    modules: [{ id: 'M1', objective: 'Inspect the supplied public dataset', skills: ['research-task'],
+      criteria: ['Record its schema and row count'], dependencies: [] }] });
+  assert.equal(planned!.modules.length, 1);
+});
+
+test('real revision conflicts require read before any mutation template', t => {
+  const h = setup(t);
+  const current = h.store.read()!;
+  for (const action of ['plan', 'accept', 'resolve'] as const) {
+    const attempted = { action, expectedRevision: current.revision - 1, reason: 'Use prior state', moduleId: 'M1' };
+    const recovery = (checklistRecovery(h.store,
+      `Revision conflict: expected ${attempted.expectedRevision}, actual ${current.revision}`, attempted) as any).recovery;
+    assert.equal(recovery.nextAction, 'read');
+    assert.deepEqual(recovery.retryTemplate, { action: 'read' });
+    assert.equal(recovery.planningRequirements?.retryTemplate, undefined);
+    assert.equal(recovery.acceptanceRequirements?.retryTemplate, undefined);
+    assert.equal(recovery.resolveRequirements?.retryArguments, undefined);
+  }
+  const attempted = { action: 'start' as const, moduleId: 'M1', expectedRevision: current.revision - 1, reason: 'Begin current module' };
+  const satisfied = checklistRecovery(h.store,
+    `Revision conflict: expected ${attempted.expectedRevision}, actual ${current.revision}`, attempted) as any;
+  assert.equal(satisfied.recovery.required, false, 'already-started recovery stays idempotent');
+  assert.equal(satisfied.recovery.resolution, 'already_satisfied');
+});
+
+test('accept recovery keeps its template separate from workflow guidance', async t => {
+  const h = setup(t);
+  const attempted = { action: 'accept', expectedRevision: h.store.read()!.revision, moduleId: 'M1', reason: 'Ready to verify' };
+  const result = await h.tools.research_checklist.execute('missing-acceptance', attempted);
+  assert.equal(result.isError, true);
+  const recovery = result.details.recovery;
+  assert.equal(recovery.nextAction, 'read');
+  assert.deepEqual(recovery.retryTemplate, { action: 'read' });
+  assert.equal(recovery.acceptanceRequirements.retryTemplate.action, 'accept');
+  assert.equal(recovery.acceptanceRequirements.templateNeedsCompletion, true);
+  assert.deepEqual(recovery.acceptanceRequirements.retryTemplate.evidence, []);
+  assert.deepEqual(recovery.acceptanceRequirements.retryTemplate.acceptance, []);
+  assert.ok(recovery.acceptanceRequirements.missingFields.includes('evidence'));
+  const checkpoint = JSON.parse(h.controller.checkpoint(h.ctx));
+  assert.equal(checkpoint.nextAction, 'execute current module');
+  assert.equal(checkpoint.checklistRecovery.nextAction, recovery.nextAction);
+  await h.tools.research_checklist.execute('inspect-after-accept', { action: 'read' });
+  assert.equal(JSON.parse(h.controller.checkpoint(h.ctx)).nextAction, 'execute current module');
+  const repeated = await h.tools.research_checklist.execute('still-missing-acceptance', attempted);
+  assert.equal(repeated.details.recovery.repeatedAttempts, 2, 'read does not erase failure history');
+  h.startChild('waiting-with-pending-recovery');
+  await h.settle();
+  const waiting = JSON.parse(h.controller.checkpoint(h.ctx));
+  assert.equal(waiting.control.state, 'waiting');
+  assert.match(waiting.nextAction, /^wait for /);
+  assert.equal(waiting.checklistRecovery.nextAction, 'read');
+});
+
+test('resolve recovery keeps the actual instruction ID without inventing a response', t => {
+  const h = setup(t);
+  const current = h.store.change('Question needing an answer', c => {
+    c.control.instructions.push({ id: 'I-provenance', text: 'Explain the provenance of the dataset' });
+  });
+  const recovery = (checklistRecovery(h.store, 'resolve requires instructionId', {
+    action: 'resolve', expectedRevision: current.revision, reason: 'Address the pending question',
+  }) as any).recovery;
+  assert.equal(recovery.nextAction, 'read');
+  assert.deepEqual(recovery.retryTemplate, { action: 'read' });
+  assert.equal(recovery.resolveRequirements.retryArguments.instructionId, 'I-provenance');
+  assert.equal(recovery.resolveRequirements.retryArguments.response, undefined);
+  assert.equal(recovery.resolveRequirements.pendingInstructions[0].text, 'Explain the provenance of the dataset');
+});
+
+test('resolve recovery directs the model to continue when no instructions are pending', async t => {
+  const h = setup(t);
+  const current = h.store.change('Question already answered', c => {
+    c.control.instructions.push({ id: 'I-answered', text: 'Explain the dataset', resolution: 'Answered' });
+  });
+  const result = await h.tools.research_checklist.execute('resolve-answered', {
+    action: 'resolve', expectedRevision: current.revision, instructionId: 'I-answered', reason: 'Answer the question',
+  });
+  assert.equal(result.isError, true);
+  const { recovery } = result.details;
+  assert.equal(recovery.nextAction, 'read');
+  assert.deepEqual(recovery.resolveRequirements.pendingInstructions, []);
+  assert.equal(recovery.resolveRequirements.retryArguments, undefined);
+  assert.match(recovery.instruction, /follow its nextAction/);
+  assert.doesNotMatch(recovery.instruction, /resubmit/);
+  assert.deepEqual(h.store.read(), current);
+});
+
+test('repair recovery names the repair operation and leaves corrupted content untouched', t => {
+  const h = setup(t);
+  const file = h.store.path('checklist.json');
+  const invalid = '{external edit';
+  writeFileSync(file, invalid);
+  const recovery = (checklistRecovery(h.store, 'Checklist modified outside protocol', { action: 'read' }) as any).recovery;
+  assert.equal(recovery.nextAction, 'repair');
+  assert.deepEqual(recovery.retryTemplate, { action: 'repair' });
+  assert.match(recovery.instruction, /repair/);
+  assert.equal(readFileSync(file, 'utf8'), invalid);
+});
 
 test('missing initial plan modules returns a fillable plan recovery without changing the checklist', t => {
   const root = mkdtempSync(join(tmpdir(), 'research-plan-recovery-'));
