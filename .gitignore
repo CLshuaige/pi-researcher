@@ -18,3 +18,5 @@ __pycache__/
 *.py[cod]
 **/.vite/
 **/tests/
+
+ResearchClawBench
