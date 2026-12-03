@@ -119,37 +119,29 @@ export function toolTitle(m: Pick<ChatMessage, 'name' | 'args'>) {
   return checklistLabel || names[m.name || ''] || m.name || '工具调用';
 }
 
-/** Extract file paths from tool args that reference generated files. */
-function extractFileRefs(m: ChatMessage): { path: string; name: string }[] {
-  const refs: { path: string; name: string }[] = [];
+export type ResolveToolFile = (path: string) =>
+  { path: string; name: string; targetPath: string } | undefined;
+
+function extractFileRefs(m: ChatMessage, resolve: ResolveToolFile) {
+  const refs = new Map<string, NonNullable<ReturnType<ResolveToolFile>>>();
   const args = m.args || {};
-  // Common patterns: path, file, output, files, results
-  const collect = (val: unknown) => {
-    if (typeof val === 'string' && /\.[a-z0-9]+$/i.test(val) && !val.startsWith('http')) {
-      const name = val.split(/[\/\\]/).pop() || val;
-      if (!refs.some((r) => r.path === val)) refs.push({ path: val, name });
-    }
+  const collect = (value: unknown) => {
+    if (typeof value !== 'string' || !/\.[a-z0-9]+$/i.test(value)) return;
+    const ref = resolve(value);
+    if (ref && !refs.has(ref.targetPath)) refs.set(ref.targetPath, ref);
   };
-  for (const key of ['path', 'file', 'output', 'outputPath', 'resultPath']) {
-    if (args[key]) collect(args[key]);
-  }
+  for (const key of ['path', 'file', 'output', 'outputPath', 'resultPath']) collect(args[key]);
   if (Array.isArray(args.files)) args.files.forEach(collect);
   if (Array.isArray(args.outputs)) args.outputs.forEach(collect);
-  // Also parse from text content: lines that look like file paths
   if (m.text && m.name !== 'read') {
-    const lines = m.text.split('\n');
-    for (const line of lines) {
+    for (const line of m.text.split('\n')) {
       const match = line.match(
         /(?:^|\s)([\w\-./]+\.(?:md|txt|json|jsonl|csv|py|ts|js|html|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|webp|svg|bib|tex|yaml|yml|toml|xml|sh|rs|go|java|c|cpp|h|hpp|cs|rb|php|sql|ipynb))(?:\s|$)/i,
       );
-      if (match) {
-        const p = match[1];
-        const name = p.split('/').pop() || p;
-        if (!refs.some((r) => r.path === p)) refs.push({ path: p, name });
-      }
+      if (match) collect(match[1]);
     }
   }
-  return refs.slice(0, 5);
+  return [...refs.values()].slice(0, 5);
 }
 
 function SourceGroup({ host, links }: { host: string; links: SourceLink[] }) {
@@ -188,12 +180,12 @@ export function ToolStep({
   message: m,
   onRetry,
   onPreviewFile,
-  workspacePath,
+  resolveToolFile,
 }: {
   message: ChatMessage;
   onRetry: () => void;
   onPreviewFile?: (path: string, name: string) => void;
-  workspacePath?: string;
+  resolveToolFile: ResolveToolFile;
 }) {
   const [open, setOpen] = useState(!['research_checklist', 'research_plan', 'research_accept'].includes(m.name || ''));
   const [retrying, setRetrying] = useState(false);
@@ -210,10 +202,8 @@ export function ToolStep({
       /* malformed tool link */
     }
   }
-  const fileRefs = (m.status === 'failed' ? [] : extractFileRefs(m)).filter(
-    (ref) =>
-      !workspacePath || !ref.path.startsWith('/') || ref.path.startsWith(workspacePath + '/'),
-  );
+  const fileRefs =
+    (completed || !m.status) && onPreviewFile ? extractFileRefs(m, resolveToolFile) : [];
   const detail =
     (m.retryStatus === 'running' ? (m.retryProgress || `正在重试这一步（第 ${m.retryAttempts} 次）`) : '') ||
     m.description ||
@@ -310,10 +300,10 @@ export function ToolStep({
         <div className="tool-file-refs">
           {fileRefs.map((ref) => (
             <button
-              key={ref.path}
+              key={ref.targetPath}
               className="tool-file-card"
               onClick={() => onPreviewFile?.(ref.path, ref.name)}
-              title={ref.path}
+              title={ref.targetPath}
             >
               <span className="file-card-icon">
                 <FileIcon name={ref.name} size={28} />

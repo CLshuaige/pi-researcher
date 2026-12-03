@@ -1,6 +1,6 @@
 # PDF 文献综述写作与生成
 
-仅在 `literature.writeReview=true` 或用户明确要求完整综述时执行。复用同包 [research-report 的输出约定](../../research-report/references/output.md)、[字体预设](../../research-report/latex/presets.py) 和 [组装/编译器](../../research-report/scripts/report_generation.py)，不复制模板或另装模型框架。两项技能应一起安装；缺少共享技能时明确报错，不从旧 `temp/` 目录或用户其他项目寻找替代。编译环境沿用包 README 的配置。
+本页为默认 ICML2026 综述流程，仅在 `literature.writeReview=true` 或用户明确要求完整综述，且项目没有上传模板时使用。复用同包 [research-report 的输出约定](../../research-report/references/output.md)、[字体预设](../../research-report/latex/presets.py) 和 [组装/编译器](../../research-report/scripts/report_generation.py)，不复制模板或另装模型框架。两项技能应一起安装；缺少共享技能时明确报错，不从旧 `temp/` 目录或用户其他项目寻找替代。编译环境沿用包 README 的配置。
 
 ## 阅读、留存、综合，再排版
 

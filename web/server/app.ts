@@ -75,6 +75,12 @@ export async function createApp(root: string, dataDir: string) {
   await mkdir(uploadDir, { recursive: true });
   const upload = multer({ dest: uploadDir, limits: { fileSize: 32 * 1024 * 1024, files: 10 } });
   const session = (req: Request) => service.store.get(String(req.params.id));
+  app.get('/api/research-examples', async (_req, res) => {
+    const examples = JSON.parse(
+      await readFile(join(root, 'package/config/research-examples.json'), 'utf8'),
+    );
+    res.set('Cache-Control', 'no-store').json(examples);
+  });
   app.get('/api/settings/user', async (_req, res) =>
     res.json(await readUserSettings(root, dataDir)),
   );
@@ -332,7 +338,10 @@ export async function createApp(root: string, dataDir: string) {
       const s = session(req);
       const files = await service.exclusive(s.id, async () => {
         const workspace = service.store.workspace(s.id);
-        await mkdir(join(workspace, 'inputs'), { recursive: true });
+        const templates = req.query.kind === 'templates';
+        const folder = templates ? 'templates' : 'inputs';
+        await mkdir(join(workspace, folder), { recursive: true });
+        const target = await safePath(workspace, folder);
         const files: Attachment[] = [];
         for (const f of (req.files || []) as Express.Multer.File[]) {
           // Multer decodes multipart names as latin1; browser File names are UTF-8.
@@ -343,13 +352,14 @@ export async function createApp(root: string, dataDir: string) {
               .replace(/^\.+/, '')
               .slice(0, 150) || 'attachment';
           const id = randomUUID();
-          const path = `inputs/${id}-${name}`;
+          const filename = templates ? name : `${id}-${name}`;
+          const path = `${folder}/${filename}`;
           if (!isVisiblePath(path))
             throw Object.assign(new Error('不支持此附件名'), { status: 400 });
-          await rename(f.path, join(workspace, path));
+          await rename(f.path, join(target, filename));
           files.push({ id, name, path, size: f.size });
         }
-        if (s.phase === 'draft') {
+        if (!templates && s.phase === 'draft') {
           s.draftAttachments = [...(s.draftAttachments || []), ...files];
           service.store.save(s);
         }

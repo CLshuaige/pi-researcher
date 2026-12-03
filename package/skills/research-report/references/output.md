@@ -16,11 +16,6 @@ report/
   sections/*.tex           Pi 写作的章节正文
   figures/*                实际使用的 PDF/PNG/JPEG 图
   references.bib           已核验文献；允许没有外部引用
-  icml2026.sty             与下面四个文件由技能原样复制
-  icml2026.bst
-  fancyhdr.sty
-  algorithm.sty
-  algorithmic.sty
   report.pdf               唯一的最终报告 PDF
   build-status.json        本次编译结果、来源摘要、错误与警告
   build.log                全部编译命令及原始 stdout/stderr
@@ -53,6 +48,8 @@ report/
 
 字面百分号在 JSON 字符串中写成 `\\%`，解码后为 LaTeX `\%`。写真实摘要时替换示例文字。`title`、`running_title`、`keywords`、章节标题、作者等是**未转义纯文本**；`abstract` 和章节正文是 **LaTeX 片段**，组装器不会二次转义。JSON 中每个 LaTeX 反斜杠必须写成 `\\`，推荐用程序 JSON 序列化避免手写转义错误。较长摘要保持单段，不加环境。
 
+编译脚本直接从已安装的 Skill 读取公共样式。
+
 `journal` 当前只支持 `ICML2026`，未知值报错。`language` 允许 `zh`（默认）与 `en`；默认中文适配为 `article` + `ctex` + 原始 ICML2026 样式，不改为 ctexart。`style` 允许 `preprint`（默认）、`anonymous`、`accepted`；后两项需任务明确要求。匿名模式隐藏 `main.tex` 中的作者身份，源包中的证据、清单、致谢和其他内容仍需人工检查。
 
 `running_title` 是短页眉。默认 `Research Report` 避免原模板对 CJK 字形高度的严格检测导致页眉被隐藏；可按需要提供合适的短标题并检查 PDF。正文标题和其他报告内容仍默认中文。
@@ -72,7 +69,7 @@ report/
 }
 ```
 
-`source` 可为真实绝对路径或 JSON 目录相对路径，输出 `path` 必须在 `figures/` 内。图片只接受 PDF/PNG/JPG/JPEG，不能把 SVG 改扩展名冒充支持格式。只拷贝目录里明确登记的实际图片，不扫描并收集任意实验图片。组装完成后导出清单的 `source` 改为本地 `path`，确保搬移 `report/` 后仍能重组装和编译。证据目录中的外部原始数据路径只是追溯信息，不是编译依赖。
+`source` 可为真实绝对路径或 JSON 目录相对路径，输出 `path` 必须在 `figures/` 内。图片只接受 PDF/PNG/JPG/JPEG，不能把 SVG 改扩展名冒充支持格式。只拷贝目录里明确登记的实际图片，不扫描并收集任意实验图片。组装完成后导出清单的 `source` 改为本地 `path`，确保搬移 `report/` 后仍能用已安装的 Skill 重组装和编译。证据目录中的外部原始数据路径只是追溯信息，不是编译依赖。
 
 正文用精确输出路径：
 

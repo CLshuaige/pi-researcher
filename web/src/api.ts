@@ -5,6 +5,7 @@ export interface UserSettings {
 }
 import type {
   PresentationState,
+  ResearchExamples,
   PresentationSource,
   Attachment,
   ConfigKey,
@@ -35,6 +36,7 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
 const post = <T>(path: string, body = {}) =>
   request<T>(path, { method: 'POST', body: JSON.stringify(body) });
 export const api = {
+  researchExamples: () => request<ResearchExamples>('/research-examples'),
   presentation: (id: string) => request<PresentationState>(`/sessions/${id}/presentation`),
   presentationVisible: (id: string, visible: boolean, viewer: string) =>
     post<PresentationState>(`/sessions/${id}/presentation/visible`, { visible, viewer }),
@@ -98,10 +100,13 @@ export const api = {
       body: JSON.stringify({ title }),
     }),
   delete: (id: string) => request<{ ok: boolean }>(`/sessions/${id}`, { method: 'DELETE' }),
-  upload: async (id: string, files: File[]) => {
+  upload: async (id: string, files: File[], kind?: 'templates') => {
     const form = new FormData();
     for (const file of files) form.append('files', file);
-    return request<Attachment[]>(`/sessions/${id}/uploads`, { method: 'POST', body: form });
+    return request<Attachment[]>(`/sessions/${id}/uploads${kind ? '?kind=templates' : ''}`, {
+      method: 'POST',
+      body: form,
+    });
   },
   resolveFile: (id: string, path: string) =>
     request<{ path: string; name: string }>(

@@ -346,8 +346,11 @@ export class PresentationManager {
     if (visible) e.viewers.add(viewer);
     else e.viewers.delete(viewer);
     e.visible = e.viewers.size > 0;
-    if (!e.visible) await this.suspend(s);
-    else {
+    if (!e.visible) {
+      // Visibility controls scheduling, not the lifetime of the current model request.
+      clearTimeout(e.timers);
+      e.timers = undefined;
+    } else {
       e.paused = false;
       await this.state(s);
       await this.observe(s);
@@ -367,7 +370,7 @@ export class PresentationManager {
     if (!enabled) {
       // Fence pending previews/publishes before awaiting cancellation.
       e.state.enabled = false;
-      await this.suspend(s);
+      await this.suspend(s, false, '展示功能已关闭');
     } else {
       e.state.enabled = true;
       e.paused = false;
@@ -378,16 +381,17 @@ export class PresentationManager {
   }
   private blocked(s: StoredSession) {
     const control = s.workflow.control;
-    // A scoped delivery pauses untouched research, not its accepted presentation.
-    const scoped = /^(Scoped followup finished|Read-only answer finished)/.test(
-      control?.reason || '',
-    );
+    // Research protection pauses must not block presentation of accepted materials.
+    // Preserve explicit user/shutdown pauses, including legacy states with no reason.
+    const explicitPause =
+      control?.state === 'paused' &&
+      (!control.reason || /^(User pause|Session shutdown)$/.test(control.reason));
     return (
       s.mode !== 'pi' ||
       s.phase !== 'started' ||
       s.status === 'stopping' ||
       control?.state === 'stopped' ||
-      (control?.state === 'paused' && !scoped)
+      explicitPause
     );
   }
   private versions(stage: WorkflowNode): WorkflowVersion[] {
@@ -545,7 +549,7 @@ export class PresentationManager {
     if (this.blocked(s)) {
       if (e.active || e.desired.size || e.timers) {
         const wasPaused = e.paused;
-        await this.suspend(s);
+        await this.suspend(s, false, `研究状态阻止展示：${s.workflow.control?.reason || s.status}`);
         e.paused = wasPaused;
       }
       return;
@@ -657,7 +661,7 @@ export class PresentationManager {
         ),
       )
     )
-      e.active.abort.abort();
+      e.active.abort.abort(new Error('展板来源版本已改变'));
     this.emit(s);
     if (e.desired.size || preserved) await this.save(s);
     this.schedule(s);
@@ -677,7 +681,8 @@ export class PresentationManager {
     const workspace = this.store.workspace(s.id);
     const evidence = version.evidence
       .filter((path) => !/^https?:/.test(path))
-      .map((path) => relative(workspace, resolve(workspace, path)));
+      .map((path) => relative(workspace, resolve(workspace, path)))
+      .filter((path) => this.isMaterial(path));
     const cited = (path: string) =>
       evidence.some((item) => item === path || path.startsWith(item.replace(/\/$/, '') + '/'));
     const files = flattenFiles(s.artifacts).filter((file) => this.isMaterial(file.path));
@@ -1033,7 +1038,9 @@ export class PresentationManager {
         this.board(s, id, versionId, {
           status: 'failed',
           phase: undefined,
-          error: abort.signal.aborted ? '更新已暂停' : String(error),
+          error: abort.signal.aborted
+            ? String(abort.signal.reason?.message || '更新已暂停')
+            : String(error),
           ...(abort.signal.aborted ? { inputKey: undefined } : {}),
         });
         if (e.state.stages[id]?.activity?.versionId === versionId)
@@ -1288,6 +1295,13 @@ export class PresentationManager {
             '展示智能体结束时未调用 presentation_publish 成功发布。',
         );
       }
+    } catch (error) {
+      if (job.signal.aborted) {
+        sessionManager.appendCustomEntry('presentation-interrupted', {
+          reason: String(job.signal.reason?.message || '更新已暂停'),
+        });
+      }
+      throw error;
     } finally {
       try {
         await managed?.close();
@@ -1320,7 +1334,7 @@ export class PresentationManager {
     }
     await this.observe(s);
   }
-  async suspend(s: StoredSession, invalidate = false) {
+  async suspend(s: StoredSession, invalidate = false, reason = '更新已暂停') {
     const e = this.entries.get(s.id);
     if (!e) return;
     e.paused = true;
@@ -1329,7 +1343,7 @@ export class PresentationManager {
     e.timers = undefined;
     e.desired.clear();
     e.seen.clear();
-    e.active?.abort.abort();
+    e.active?.abort.abort(new Error(reason));
     await e.active?.done;
     e.previews.clear();
     for (const stage of Object.values(e.state.stages)) {
@@ -1338,7 +1352,7 @@ export class PresentationManager {
         if (board.status === 'queued' || board.status === 'rendering') {
           board.status = 'failed';
           board.inputKey = undefined;
-          board.error = '更新已暂停';
+          board.error = reason;
         }
       }
       delete stage.activity;
@@ -1367,7 +1381,7 @@ export class PresentationManager {
       [...this.entries.keys()]
         .map((id) => this.store.sessions.get(id))
         .filter((s): s is StoredSession => !!s)
-        .map((s) => this.suspend(s)),
+        .map((s) => this.suspend(s, false, '服务正在关闭')),
     );
     this.listeners.clear();
   }
