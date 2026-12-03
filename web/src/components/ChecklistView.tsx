@@ -80,7 +80,7 @@ export function getLatestChecklistState(
   const snapshots = messages.flatMap((message, index) => {
     if (
       message.role !== 'tool' ||
-      !['research_checklist', 'research_plan'].includes(message.name || '') ||
+      !['research_checklist', 'research_plan', 'research_accept'].includes(message.name || '') ||
       !isChecklistJson(message.text)
     )
       return [];

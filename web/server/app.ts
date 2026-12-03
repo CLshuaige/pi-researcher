@@ -16,7 +16,7 @@ import {
   safePath,
   resolveFileReference,
 } from './files.ts';
-import type { Attachment } from '../shared/types.ts';
+import type { Attachment, ModelOption } from '../shared/types.ts';
 import { parseQuote, parseQuotes } from './messages.ts';
 import {
   syncRuntimeConfig,
@@ -28,6 +28,22 @@ import {
   hasWorkspaceOverride,
   type ConfigKey,
 } from './config.ts';
+
+const defaultResearchModel = 'blsc/Kimi-K3.1-Pro';
+
+async function readModelOptions(root: string): Promise<ModelOption[]> {
+  const config = await readModelConfiguration(root);
+  return Object.entries(config.providers || {}).flatMap(([provider, value]) =>
+    ((value as { models?: Omit<ModelOption, 'provider'>[] }).models || []).map(
+      ({ id, name, reasoning }) => ({ id, provider, name, reasoning }),
+    ),
+  );
+}
+
+function preferredResearchModel(models: ModelOption[]) {
+  const ids = models.map(({ provider, id }) => `${provider}/${id}`);
+  return ids.includes(defaultResearchModel) ? defaultResearchModel : ids[0] || '';
+}
 
 export async function createApp(root: string, dataDir: string) {
   const service = new ResearchService(root, dataDir);
@@ -79,15 +95,9 @@ export async function createApp(root: string, dataDir: string) {
       /* pi not found */
     }
     // Load available models from models.json
-    let models: Array<{ id: string; provider: string; name: string; reasoning?: boolean }> = [];
+    let models: ModelOption[] = [];
     try {
-      const modelsConfig = await readModelConfiguration(root);
-      for (const [providerId, provider] of Object.entries(modelsConfig.providers || {})) {
-        const p = provider as { models?: Array<{ id: string; name: string; reasoning?: boolean }> };
-        for (const m of p.models || []) {
-          models.push({ id: m.id, provider: providerId, name: m.name, reasoning: m.reasoning });
-        }
-      }
+      models = await readModelOptions(root);
     } catch {
       /* models.json not available */
     }
@@ -96,7 +106,7 @@ export async function createApp(root: string, dataDir: string) {
       piVersion: '1.4.0',
       piAvailable,
       configured: (await readUserSettings(root, dataDir)).providers.some((p) => p.configured),
-      model: models[0] ? `${models[0].provider}/${models[0].id}` : '',
+      model: preferredResearchModel(models),
       models,
     });
   });
@@ -105,15 +115,11 @@ export async function createApp(root: string, dataDir: string) {
   app.post('/api/sessions', async (_req, res) => {
     const s = await service.exclusive('draft', async () => {
       const draft = service.store.draft();
-      if (!draft.model) {
-        const config = await readModelConfiguration(root);
-        for (const [provider, value] of Object.entries(config.providers || {})) {
-          const first = (value as { models?: { id: string }[] }).models?.[0];
-          if (first) {
-            draft.model = `${provider}/${first.id}`;
-            break;
-          }
-        }
+      if (!draft.model || draft.revision === 0) {
+        const model = preferredResearchModel(await readModelOptions(root));
+        // A revision-zero draft has never been edited, including drafts created before these defaults.
+        if (!draft.model || draft.revision === 0) draft.model = model;
+        if (draft.revision === 0) draft.thinkingLevel = 'high';
         service.store.save(draft);
       }
       return draft;

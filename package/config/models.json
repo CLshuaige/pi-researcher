@@ -46,7 +46,7 @@
           "reasoning": true,
           "compat": {
             "thinkingFormat": "deepseek",
-            "supportsReasoningEffort": false
+            "supportsReasoningEffort": true
           }
         },
         {

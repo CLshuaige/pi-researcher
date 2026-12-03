@@ -33,9 +33,16 @@ const ChecklistActionParameters = Type.Object({
   response: Type.Optional(Type.String({minLength:1,description:'resolve only: actual answer for a conversational question, not a claim that unverified files were written.'})),
   instructionId: Type.Optional(Type.String({ minLength: 1, description: 'REQUIRED for resolve: copy an exact ID from the latest pendingInstructions. Never guess or omit it; reason records its resolution.' })),
 }, { additionalProperties: false });
-// Keep the provider schema flat: Moonshot rejects object + root anyOf.
-// Conditional acceptance requirements are enforced by the controller before execution.
-export const ChecklistParameters = Type.Object(ChecklistActionParameters.properties, { additionalProperties: false });
+const acceptRequiredFields = ['moduleId', 'expectedRevision', 'reason', 'evidence', 'acceptance'];
+// Keep the provider schema a top-level object: Moonshot rejects object + root anyOf.
+export const ChecklistParameters = Type.Object(ChecklistActionParameters.properties, {
+  additionalProperties: false,
+  if: { properties: { action: { const: 'accept' } }, required: ['action'] },
+  then: {
+    required: acceptRequiredFields,
+    properties: { moduleId: { minLength: 1 }, evidence: { minItems: 1 }, acceptance: { minItems: 1 } },
+  },
+});
 export const InitialPlanParameters = Type.Object({
   title: ChecklistActionParameters.properties.title,
   expectedRevision: Type.Integer({ minimum: 1, description: 'Use the revision from the latest checkpoint. On conflict read again; never guess.' }),
@@ -292,7 +299,7 @@ export function checklistRecovery(store: ChecklistStore, error: unknown, attempt
     }
     if (attempted?.action === 'accept' && m) {
       const effective = { ...m, evidence: Array.isArray(attempted.evidence) && attempted.evidence.every(x => typeof x === 'string') ? attempted.evidence : m.evidence, acceptance: Array.isArray(attempted.acceptance) && attempted.acceptance.every(x => typeof x === 'string') ? attempted.acceptance : m.acceptance };
-      const requiredFields = ['action', 'moduleId', 'expectedRevision', 'reason', 'evidence', 'acceptance'];
+      const requiredFields = ['action', ...acceptRequiredFields];
       const missingFields = requiredFields.filter(field => attempted[field as keyof ChecklistArguments] === undefined);
       const invalidFields = requiredFields.filter(field => attempted[field as keyof ChecklistArguments] !== undefined &&
         (!Value.Check(ChecklistActionParameters.properties[field as keyof typeof ChecklistActionParameters.properties], attempted[field as keyof ChecklistArguments]) ||

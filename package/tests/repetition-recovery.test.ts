@@ -191,6 +191,61 @@ test('accept recovery keeps its template separate from workflow guidance', async
   assert.equal(waiting.checklistRecovery.nextAction, 'read');
 });
 
+test('checklist schema requires both arrays for accept only and recovers SDK failures', t => {
+  const h = setup(t);
+  const state = h.store.read()!;
+  const name = 'research_checklist';
+  const tool = h.tools[name];
+  assert.equal(h.tools.research_accept, undefined);
+  for (const args of [
+    { action: 'read' }, { action: 'init', objective: 'Review data' },
+    { action: 'start', moduleId: 'M1', expectedRevision: state.revision, reason: 'Begin' },
+    { action: 'update', moduleId: 'M1', expectedRevision: state.revision, reason: 'Progress', status: 'running' },
+  ]) {
+    assert.doesNotThrow(() => validateToolArguments(tool, { type: 'toolCall', id: args.action, name, arguments: args }));
+  }
+  const params = { action: 'accept', expectedRevision: state.revision, moduleId: 'M1', reason: 'Verified',
+    evidence: ['method.md'], acceptance: ['Verified the proposed methods'] };
+  for (const field of ['evidence', 'acceptance'] as const) {
+    const args: Partial<typeof params> = { ...params };
+    delete args[field];
+    const call = { type: 'toolCall' as const, id: field, name, arguments: args };
+    h.hooks.message_end({ message: { role: 'assistant', content: [call] } }, h.ctx);
+    let error = '';
+    assert.throws(() => validateToolArguments(tool, call), e => {
+      error = String(e); return /Validation failed/.test(error);
+    });
+    assert.throws(() => validateToolArguments(tool, { ...call, arguments: { ...params, [field]: [] } }));
+    const result = h.hooks.message_end({ message: { role: 'toolResult', toolName: call.name,
+      toolCallId: call.id, isError: true, content: [{ type: 'text', text: error }] } }, h.ctx);
+    const requirements = result.message.details.recovery.acceptanceRequirements;
+    assert.deepEqual(requirements.missingFields, [field]);
+    assert.equal(requirements.retryTemplate.action, 'accept');
+  }
+  assert.deepEqual(h.store.read(), state);
+});
+
+test('complete checklist accept keeps the report guard and commits verified evidence', async t => {
+  const h = setup(t);
+  const state = h.store.change('Report stage for acceptance test', c => { c.modules[0].skills = ['research-report']; });
+  const input = { action: 'accept', expectedRevision: state.revision, moduleId: 'M1', reason: 'Verified',
+    evidence: ['report.md'], acceptance: ['Verified the proposed methods'] };
+  writeFileSync(h.store.path('report.md'), 'Verified report evidence');
+  const handoff = h.store.path('.research/report-handoff.json');
+  writeFileSync(handoff, JSON.stringify({ status: 'partial', reason: 'Report incomplete' }));
+  const name = 'research_checklist';
+  const call = { type: 'toolCall' as const, id: 'accept-report', name, arguments: input };
+  assert.doesNotThrow(() => validateToolArguments(h.tools[name], call));
+  const event = { toolName: name, input, toolCallId: call.id };
+  assert.match(h.hooks.tool_call(event, h.ctx).reason, /部分成果/);
+  rmSync(handoff);
+  assert.equal(h.hooks.tool_call(event, h.ctx), undefined);
+  const outcome = await h.tools[name].execute(call.id, input);
+  assert.notEqual(outcome.isError, true);
+  assert.equal(h.store.read()!.modules[0].status, 'completed');
+  assert.deepEqual(h.store.read()!.modules[0].evidence, ['report.md']);
+});
+
 test('resolve recovery keeps the actual instruction ID without inventing a response', t => {
   const h = setup(t);
   const current = h.store.change('Question needing an answer', c => {

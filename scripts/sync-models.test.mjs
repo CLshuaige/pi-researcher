@@ -124,3 +124,29 @@ test('rejects invalid runtime JSON without overwriting it', async () => {
   await assert.rejects(syncModelConfiguration(root), SyntaxError);
   assert.equal(await readFile(join(agentDir, 'models.json'), 'utf8'), invalid);
 });
+
+test('enables reasoning effort for the previous bundled Kimi Pro definition only', async () => {
+  const root = await fixture();
+  const templatePath = join(root, 'package/config/models.json');
+  const template = JSON.parse(await readFile(templatePath, 'utf8'));
+  const model = {
+    id: 'Kimi-K3.1-Pro', name: 'BLSC Kimi-K3.1-Pro', reasoning: true,
+    compat: { thinkingFormat: 'deepseek', supportsReasoningEffort: true },
+  };
+  template.providers.blsc.models.push(model);
+  await writeFile(templatePath, JSON.stringify(template));
+  const previous = { ...model, compat: { ...model.compat, supportsReasoningEffort: false } };
+  for (const [agentDir, existing, expected] of [
+    ['stock', previous, model],
+    ['custom', { ...previous, name: 'Custom Kimi' }, { ...previous, name: 'Custom Kimi' }],
+  ]) {
+    const config = structuredClone(template);
+    config.providers.blsc.models[2] = existing;
+    await mkdir(join(root, agentDir));
+    const path = join(root, agentDir, 'models.json');
+    await writeFile(path, JSON.stringify(config));
+    assert.equal(await syncModelConfiguration(root, agentDir), agentDir === 'stock');
+    assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).providers.blsc.models[2], expected);
+    assert.equal(await syncModelConfiguration(root, agentDir), false);
+  }
+});

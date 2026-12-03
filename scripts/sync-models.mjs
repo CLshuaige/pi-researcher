@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 export async function syncModelConfiguration(root, agentDir) {
   root = resolve(root);
@@ -32,11 +33,21 @@ export async function syncModelConfiguration(root, agentDir) {
       }
     }
     provider.models ||= [];
-    const ids = new Set(provider.models.map(model => model.id));
+    const modelsById = new Map(provider.models.map(model => [model.id, model]));
     for (const model of source.models || []) {
-      if (!ids.has(model.id)) {
+      const existing = modelsById.get(model.id);
+      if (!existing) {
         provider.models.push(model);
-        ids.add(model.id);
+        modelsById.set(model.id, model);
+        changed = true;
+      } else if (
+        id === 'blsc' && model.id === 'Kimi-K3.1-Pro' &&
+        provider.baseUrl === source.baseUrl && provider.api === source.api &&
+        model.compat?.supportsReasoningEffort === true &&
+        isDeepStrictEqual(existing, { ...model, compat: { ...model.compat, supportsReasoningEffort: false } })
+      ) {
+        // Upgrade the previous bundled model definition so existing installs can send high effort.
+        existing.compat.supportsReasoningEffort = true;
         changed = true;
       }
     }
