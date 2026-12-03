@@ -332,7 +332,10 @@ export async function createApp(root: string, dataDir: string) {
       const s = session(req);
       const files = await service.exclusive(s.id, async () => {
         const workspace = service.store.workspace(s.id);
-        await mkdir(join(workspace, 'inputs'), { recursive: true });
+        const templates = req.query.kind === 'templates';
+        const folder = templates ? 'templates' : 'inputs';
+        await mkdir(join(workspace, folder), { recursive: true });
+        const target = await safePath(workspace, folder);
         const files: Attachment[] = [];
         for (const f of (req.files || []) as Express.Multer.File[]) {
           // Multer decodes multipart names as latin1; browser File names are UTF-8.
@@ -343,13 +346,14 @@ export async function createApp(root: string, dataDir: string) {
               .replace(/^\.+/, '')
               .slice(0, 150) || 'attachment';
           const id = randomUUID();
-          const path = `inputs/${id}-${name}`;
+          const filename = templates ? name : `${id}-${name}`;
+          const path = `${folder}/${filename}`;
           if (!isVisiblePath(path))
             throw Object.assign(new Error('不支持此附件名'), { status: 400 });
-          await rename(f.path, join(workspace, path));
+          await rename(f.path, join(target, filename));
           files.push({ id, name, path, size: f.size });
         }
-        if (s.phase === 'draft') {
+        if (!templates && s.phase === 'draft') {
           s.draftAttachments = [...(s.draftAttachments || []), ...files];
           service.store.save(s);
         }

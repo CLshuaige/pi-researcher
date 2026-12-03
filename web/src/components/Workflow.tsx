@@ -231,7 +231,11 @@ function Stage({ data }: NodeProps<StageNode>) {
       </div>
       {(failedUpdate?.error || board?.error) && (
         <p className="presentation-error" role="status" title={readableError(failedUpdate?.error || board?.error)}>
-          {failedUpdate ? `新版本更新失败，当前显示 V${board?.versionNumber || 1}。` : '更新失败。'}
+          {!board?.digest
+            ? '展板尚未生成。'
+            : failedUpdate
+              ? `新版本更新失败，当前显示 V${board.versionNumber || 1}。`
+              : '更新失败。'}
           {readableError(failedUpdate?.error || board?.error)}
         </p>
       )}
@@ -578,7 +582,7 @@ function FlowCanvas({
                 </Tooltip.Trigger>
                 <Tooltip.Portal>
                   <Tooltip.Content className="ui-tooltip stage-nav-tooltip" sideOffset={7}>
-                    {unavailable ? '不涉及' : label}
+                    {unavailable ? '不在计划' : label}
                   </Tooltip.Content>
                 </Tooltip.Portal>
               </Tooltip.Root>

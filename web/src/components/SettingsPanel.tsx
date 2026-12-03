@@ -5,7 +5,7 @@ import { Switch } from './ui/animated';
 import { Checkbox, IntegerInput } from './ui/fields';
 import { SettingsDialog } from './SettingsDialog';
 import { api } from '../api';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LoaderCircle,
   BookOpen,
@@ -19,8 +19,10 @@ import {
   Play,
   Cpu,
   SlidersHorizontal,
+  Upload,
+  X,
 } from 'lucide-react';
-import type { ModelOption, ThinkingLevel } from '../../shared/types';
+import type { Artifact, ModelOption, ThinkingLevel } from '../../shared/types';
 
 /** Default research-modules config matching package/config/research-modules.json */
 const DEFAULT_RESEARCH_MODULES = {
@@ -58,7 +60,14 @@ const SOURCE_OPTIONS = [
   { id: 'dblp', label: 'DBLP' },
 ];
 
-type SettingsTab = 'model' | 'general' | 'literature' | 'hypothesis' | 'method' | 'experiment';
+type SettingsTab =
+  | 'model'
+  | 'general'
+  | 'literature'
+  | 'hypothesis'
+  | 'method'
+  | 'experiment'
+  | 'report';
 
 const LEVELS: { id: ThinkingLevel; label: string }[] = [
   { id: 'off', label: '关闭' },
@@ -72,6 +81,7 @@ const LEVELS: { id: ThinkingLevel; label: string }[] = [
 
 export function SettingsPanel({
   sessionId,
+  templates,
   onClose,
   reportError,
   models = [],
@@ -81,6 +91,7 @@ export function SettingsPanel({
   onThinkingLevelChange,
 }: {
   sessionId?: string;
+  templates?: Artifact[];
   onClose: () => void;
   reportError: (msg: string) => void;
   models?: ModelOption[];
@@ -101,6 +112,25 @@ export function SettingsPanel({
   const [showKeys, setShowKeys] = useState<Record<string, boolean>>({});
   const [activeTab, setActiveTab] = useState<SettingsTab>('model');
   const [presentationEnabled, setPresentationEnabled] = useState(true);
+  const [editingTemplates, setEditingTemplates] = useState(false);
+  const [draggingTemplates, setDraggingTemplates] = useState(false);
+  const templateInput = useRef<HTMLInputElement>(null);
+
+  async function changeTemplates(change: () => Promise<unknown>) {
+    setEditingTemplates(true);
+    try {
+      await change();
+    } catch (error) {
+      reportError((error as Error).message);
+    } finally {
+      setEditingTemplates(false);
+    }
+  }
+
+  function uploadTemplates(files: FileList | null) {
+    if (!sessionId || editingTemplates || !files?.length) return;
+    void changeTemplates(() => api.upload(sessionId, [...files], 'templates'));
+  }
 
   function applyConfig(value: Record<string, any>) {
     setConfig({
@@ -260,6 +290,7 @@ export function SettingsPanel({
     { id: 'hypothesis', label: '假设构建', icon: Lightbulb },
     { id: 'method', label: '方法设计', icon: FlaskConical },
     { id: 'experiment', label: '实验执行', icon: Play },
+    { id: 'report', label: '报告生成', icon: FileText },
   ];
 
   return (
@@ -449,6 +480,72 @@ export function SettingsPanel({
                       />
                     </div>
                   </>
+                )}
+
+                {(activeTab === 'literature' || activeTab === 'report') && (
+                  <div className="form-row vertical">
+                    <div>
+                      <span className="form-label">自定义模板</span>
+                      <p className="form-hint" id="template-help">
+                        文献综述和报告共用这组文件，两处联动，上传或删除即时保存。未上传时使用内置
+                        模板。 可上传 Word（DOCX、DOTX）、LaTeX 文件及说明，或 ZIP 模板包。
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      className={`settings-btn secondary template-drop${draggingTemplates ? ' dragging' : ''}`}
+                      aria-describedby="template-help"
+                      disabled={!sessionId || editingTemplates}
+                      onClick={() => templateInput.current?.click()}
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        setDraggingTemplates(true);
+                      }}
+                      onDragLeave={() => setDraggingTemplates(false)}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        setDraggingTemplates(false);
+                        uploadTemplates(event.dataTransfer.files);
+                      }}
+                    >
+                      {editingTemplates ? (
+                        <LoaderCircle size={16} className="spin" />
+                      ) : (
+                        <Upload size={16} />
+                      )}
+                      拖放文件到此处，或点击上传模板
+                    </Button>
+                    <input
+                      ref={templateInput}
+                      type="file"
+                      hidden
+                      multiple
+                      onChange={(event) => {
+                        uploadTemplates(event.currentTarget.files);
+                        event.currentTarget.value = '';
+                      }}
+                    />
+                    {templates
+                      ?.filter((file) => file.kind === 'file')
+                      .map((file) => (
+                        <div key={file.path} className="attachment-chip">
+                          <FileText size={14} />
+                          <span title={file.name}>{file.name}</span>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={`删除模板 ${file.name}`}
+                            disabled={!sessionId || editingTemplates}
+                            onClick={() => {
+                              if (sessionId)
+                                void changeTemplates(() => api.deleteFile(sessionId, file.path));
+                            }}
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      ))}
+                  </div>
                 )}
 
                 {/* ── 文献调研 tab ─────────────────────────────────── */}

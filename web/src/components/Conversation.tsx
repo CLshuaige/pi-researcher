@@ -35,7 +35,7 @@ import {
 import { useStickToBottom } from 'use-stick-to-bottom';
 import { SkillBox } from './SkillBox';
 import heroBg from '../assets/hero-bg.png';
-import { ToolStep, CommandGroup, groupAdjacentCommands } from './ToolStep';
+import { ToolStep, CommandGroup, groupAdjacentCommands, type ResolveToolFile } from './ToolStep';
 import { Composer } from './Composer';
 import { Markdown, preloadMarkdown } from './Markdown';
 import { SelectionToolbar } from './SelectionToolbar';
@@ -214,6 +214,7 @@ export function Conversation({
   onRetry,
   onAnswer,
   onPreviewFile,
+  resolveToolFile,
   reportError,
 }: {
   session: ResearchSession;
@@ -231,6 +232,7 @@ export function Conversation({
   onRetry: (id: string) => Promise<void>;
   onAnswer: (id: string, value: string) => Promise<void>;
   onPreviewFile?: (path: string, name: string) => void;
+  resolveToolFile: ResolveToolFile;
   reportError: (message: string) => void;
 }) {
   const empty = s.messages.length === 0;
@@ -499,7 +501,7 @@ export function Conversation({
                       renderMessage={(message) => (
                         <ToolStep
                           key={message.id}
-                          workspacePath={s.workspacePath}
+                          resolveToolFile={resolveToolFile}
                           message={toolView(message)}
                           onRetry={() => onRetry(message.id)}
                           onPreviewFile={onPreviewFile}
@@ -527,7 +529,7 @@ export function Conversation({
                         !(m.name === 'research_job' && m.args?.action === 'wait') && (
                           <ToolStep
                             key={m.id}
-                            workspacePath={s.workspacePath}
+                            resolveToolFile={resolveToolFile}
                             message={toolView(m)}
                             onRetry={() => onRetry(m.id)}
                             onPreviewFile={onPreviewFile}

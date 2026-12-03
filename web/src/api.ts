@@ -100,10 +100,13 @@ export const api = {
       body: JSON.stringify({ title }),
     }),
   delete: (id: string) => request<{ ok: boolean }>(`/sessions/${id}`, { method: 'DELETE' }),
-  upload: async (id: string, files: File[]) => {
+  upload: async (id: string, files: File[], kind?: 'templates') => {
     const form = new FormData();
     for (const file of files) form.append('files', file);
-    return request<Attachment[]>(`/sessions/${id}/uploads`, { method: 'POST', body: form });
+    return request<Attachment[]>(`/sessions/${id}/uploads${kind ? '?kind=templates' : ''}`, {
+      method: 'POST',
+      body: form,
+    });
   },
   resolveFile: (id: string, path: string) =>
     request<{ path: string; name: string }>(
