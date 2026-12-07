@@ -273,7 +273,7 @@ export class ResearchService {
     }
     if (['running', 'waiting', 'stopping'].includes(s.status))
       throw Object.assign(new Error('请先暂停研究，再重命名工作空间'), { status: 409 });
-    await this.presentation.suspend(s);
+    await this.presentation.suspend(s, false, '项目正在重命名');
     const oldRoot = this.store.workspace(s.id);
     const jobs = join(oldRoot, '.research/jobs');
     if (existsSync(jobs))
@@ -382,7 +382,10 @@ export class ResearchService {
       throw Object.assign(new Error('请先发送研究消息，再执行研究命令'), { status: 409 });
     if (s.mode === 'demo') s.notice = '交互演示不调用真实研究命令。';
     else {
-      if (/^(pause|stop)$/.test(normalized)) await this.presentation.suspend(s);
+      if (/^(pause|stop)$/.test(normalized))
+        await this.presentation.suspend(
+          s, false, normalized === 'pause' ? '用户已暂停研究' : '用户已停止研究',
+        );
       await this.bridge.command(s, normalized);
       if (normalized === 'resume') this.presentation.resume(s);
     }
@@ -498,7 +501,7 @@ export class ResearchService {
     setTimeout(tick, 650);
   }
   async stop(s: StoredSession) {
-    await this.presentation.suspend(s);
+    await this.presentation.suspend(s, false, '用户已停止研究');
     if (s.mode === 'demo') {
       this.demoRuns.get(s.id)?.abort();
       this.demoRuns.delete(s.id);

@@ -11,6 +11,7 @@ const cleanEnvironment = workspaceEnvironment(process.env);
 for (const key of Object.keys(process.env)) if (!(key in cleanEnvironment)) delete process.env[key];
 Object.assign(process.env, cleanEnvironment);
 process.env.PI_CODING_AGENT_DIR = resolve(root, process.env.PI_CODING_AGENT_DIR || '.pi/agent');
+execFileSync(process.execPath, [resolve(root, 'scripts/sync-models.mjs')], { cwd: root });
 // Workspace sessions have their own .pi directory, so expose the package's file-defined agents
 // through the plugin's launcher API instead of relying on ancestor package discovery.
 process.env.PI_SUBAGENT_EXTRA_AGENT_DIRS = researchAgentPaths(

@@ -199,9 +199,8 @@ def render_report(manifest_path: Path, output: Path, force: bool = False) -> dic
     root = output_root(output)
     base = manifest_path.parent
     journal = Journal(manifest.get("journal", Journal.ICML2026.value))
-    preset = get_preset(journal)
     # Validate locale and template mode even if there are no usable sections.
-    preset.packages(manifest.get("language", "zh"), manifest.get("style", "preprint"))
+    get_preset(journal).packages(manifest.get("language", "zh"), manifest.get("style", "preprint"))
     sections = manifest.get("sections")
     if not isinstance(sections, list) or not sections:
         raise ValueError("sections must be a nonempty list")
@@ -252,8 +251,6 @@ def render_report(manifest_path: Path, output: Path, force: bool = False) -> dic
         raise ValueError("Report validation failed:\n" + "\n".join(validation["errors"]))
     files.update({name: (text.rstrip() + "\n").encode("utf-8") for name, text in sources.items()})
     files["references.bib"] = bibliography.encode("utf-8")
-    for filename in preset.files:
-        files[filename] = (preset.template_dir / filename).read_bytes()
     # The exported manifest can be rendered again after moving report/ elsewhere.
     portable = {**manifest, "journal": journal.value, "language": manifest.get("language", "zh"),
                 "style": manifest.get("style", "preprint"), "bibliography": "references.bib",
@@ -320,9 +317,11 @@ def compile_report(output: Path, engine: str = "xelatex", timeout: int = 0) -> d
         with tempfile.TemporaryDirectory(prefix=".report-build-", dir=root) as staging:
             build = Path(staging)
             env = os.environ.copy()
-            # BibTeX runs in the build directory; inputs remain in report/.
-            for variable in ("BIBINPUTS", "BSTINPUTS"):
-                env[variable] = str(root) + os.pathsep + env.get(variable, "")
+            # Load the installed preset directly. Keep local inputs available for older reports.
+            preset_dir = str(get_preset().template_dir)
+            env["TEXINPUTS"] = os.pathsep.join((".", preset_dir, env.get("TEXINPUTS", "")))
+            env["BIBINPUTS"] = str(root) + os.pathsep + env.get("BIBINPUTS", "")
+            env["BSTINPUTS"] = os.pathsep.join((str(root), preset_dir, env.get("BSTINPUTS", "")))
             # Keep TeX font/config caches inside the assigned output directory.
             env["TEXMFVAR"] = str(build / "texmf-var")
             env["TEXMFCONFIG"] = str(build / "texmf-config")
@@ -376,7 +375,7 @@ def main() -> int:
     init = commands.add_parser("init", help="Create an unfinished writing workspace without overwriting files")
     init.add_argument("--output", type=Path, default=Path("report"))
     init.add_argument("--language", choices=("zh", "en"), default="zh")
-    render = commands.add_parser("render", help="Validate fragments, assemble main.tex and copy the ICML template")
+    render = commands.add_parser("render", help="Validate fragments, assemble main.tex for the installed ICML template")
     render.add_argument("--manifest", type=Path, required=True)
     render.add_argument("--output", type=Path, default=Path("report"))
     render.add_argument("--force", action="store_true", help="Intentionally replace changed output files")

@@ -582,3 +582,14 @@
   background: var(--panel);
   color: var(--ink);
 }
+
+.settings-btn.template-drop {
+  justify-content: center;
+  min-height: 68px;
+  border-style: dashed;
+  white-space: normal;
+}
+
+.settings-btn.template-drop.dragging {
+  border-color: var(--cobalt);
+}

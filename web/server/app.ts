@@ -18,7 +18,7 @@ import {
   safePath,
   resolveFileReference,
 } from './files.ts';
-import type { Attachment } from '../shared/types.ts';
+import type { Attachment, ModelOption } from '../shared/types.ts';
 import { parseQuote, parseQuotes } from './messages.ts';
 import {
   syncRuntimeConfig,
@@ -30,6 +30,22 @@ import {
   hasWorkspaceOverride,
   type ConfigKey,
 } from './config.ts';
+
+const defaultResearchModel = 'blsc/Kimi-K3.1-Pro';
+
+async function readModelOptions(root: string): Promise<ModelOption[]> {
+  const config = await readModelConfiguration(root);
+  return Object.entries(config.providers || {}).flatMap(([provider, value]) =>
+    ((value as { models?: Omit<ModelOption, 'provider'>[] }).models || []).map(
+      ({ id, name, reasoning }) => ({ id, provider, name, reasoning }),
+    ),
+  );
+}
+
+function preferredResearchModel(models: ModelOption[]) {
+  const ids = models.map(({ provider, id }) => `${provider}/${id}`);
+  return ids.includes(defaultResearchModel) ? defaultResearchModel : ids[0] || '';
+}
 
 export async function createApp(root: string, dataDir: string) {
   const service = new ResearchService(root, dataDir);
@@ -98,6 +114,12 @@ export async function createApp(root: string, dataDir: string) {
   // 归属过滤交给 store：所有 /studioapi/sessions/:id/* 都从 session(req) 取会话，别人的记录一律“会话不存在”。
   const owner = (req: Request) => (auth.enforced ? auth.user(req) ?? undefined : undefined);
   const session = (req: Request) => service.store.get(String(req.params.id), owner(req));
+  app.get(`${API_PREFIX}/research-examples`, async (_req, res) => {
+    const examples = JSON.parse(
+      await readFile(join(root, 'package/config/research-examples.json'), 'utf8'),
+    );
+    res.set('Cache-Control', 'no-store').json(examples);
+  });
   app.get(`${API_PREFIX}/settings/user`, async (req, res) =>
     res.json(await readUserSettings(root, dataDir, owner(req)?.userId)),
   );
@@ -118,15 +140,9 @@ export async function createApp(root: string, dataDir: string) {
       /* pi not found */
     }
     // Load available models from models.json
-    let models: Array<{ id: string; provider: string; name: string; reasoning?: boolean }> = [];
+    let models: ModelOption[] = [];
     try {
-      const modelsConfig = await readModelConfiguration(root);
-      for (const [providerId, provider] of Object.entries(modelsConfig.providers || {})) {
-        const p = provider as { models?: Array<{ id: string; name: string; reasoning?: boolean }> };
-        for (const m of p.models || []) {
-          models.push({ id: m.id, provider: providerId, name: m.name, reasoning: m.reasoning });
-        }
-      }
+      models = await readModelOptions(root);
     } catch {
       /* models.json not available */
     }
@@ -135,7 +151,7 @@ export async function createApp(root: string, dataDir: string) {
       piVersion: '1.4.0',
       piAvailable,
       configured: (await readUserSettings(root, dataDir)).providers.some((p) => p.configured),
-      model: models[0] ? `${models[0].provider}/${models[0].id}` : '',
+      model: preferredResearchModel(models),
       models,
     });
   });
@@ -155,15 +171,11 @@ export async function createApp(root: string, dataDir: string) {
     const who = owner(req);
     const s = await service.exclusive('draft', async () => {
       const draft = service.store.draft(who);
-      if (!draft.model) {
-        const config = await readModelConfiguration(root);
-        for (const [provider, value] of Object.entries(config.providers || {})) {
-          const first = (value as { models?: { id: string }[] }).models?.[0];
-          if (first) {
-            draft.model = `${provider}/${first.id}`;
-            break;
-          }
-        }
+      if (!draft.model || draft.revision === 0) {
+        const model = preferredResearchModel(await readModelOptions(root));
+        // A revision-zero draft has never been edited, including drafts created before these defaults.
+        if (!draft.model || draft.revision === 0) draft.model = model;
+        if (draft.revision === 0) draft.thinkingLevel = 'high';
         service.store.save(draft);
       }
       return draft;
@@ -382,7 +394,10 @@ export async function createApp(root: string, dataDir: string) {
       const s = session(req);
       const files = await service.exclusive(s.id, async () => {
         const workspace = service.store.workspace(s.id);
-        await mkdir(join(workspace, 'inputs'), { recursive: true });
+        const templates = req.query.kind === 'templates';
+        const folder = templates ? 'templates' : 'inputs';
+        await mkdir(join(workspace, folder), { recursive: true });
+        const target = await safePath(workspace, folder);
         const files: Attachment[] = [];
         for (const f of (req.files || []) as Express.Multer.File[]) {
           // Multer decodes multipart names as latin1; browser File names are UTF-8.
@@ -393,13 +408,14 @@ export async function createApp(root: string, dataDir: string) {
               .replace(/^\.+/, '')
               .slice(0, 150) || 'attachment';
           const id = randomUUID();
-          const path = `inputs/${id}-${name}`;
+          const filename = templates ? name : `${id}-${name}`;
+          const path = `${folder}/${filename}`;
           if (!isVisiblePath(path))
             throw Object.assign(new Error('不支持此附件名'), { status: 400 });
-          await rename(f.path, join(workspace, path));
+          await rename(f.path, join(target, filename));
           files.push({ id, name, path, size: f.size });
         }
-        if (s.phase === 'draft') {
+        if (!templates && s.phase === 'draft') {
           s.draftAttachments = [...(s.draftAttachments || []), ...files];
           service.store.save(s);
         }

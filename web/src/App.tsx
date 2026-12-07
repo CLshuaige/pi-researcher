@@ -1,7 +1,7 @@
 import { Notification } from './components/ui/Notification';
 import { readableError } from '../shared/errors';
 import { applyTheme } from './lib/theme';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileBox,
   GitBranch,
@@ -45,6 +45,47 @@ function versionFile(version: WorkflowVersion, path: string) {
   const matches = version.evidence.filter((file) => stem(file) === stem(path));
   return matches.length === 1 ? matches[0] : undefined;
 }
+
+function workspaceFileReference(
+  path: string,
+  { workspacePath, workspaceDir }: Pick<ResearchSession, 'workspacePath' | 'workspaceDir'>,
+) {
+  if (workspacePath && path.startsWith(workspacePath + '/'))
+    path = path.slice(workspacePath.length + 1);
+  if (path.startsWith('/') && workspaceDir) {
+    const marker = `/workspace/${workspaceDir}/`;
+    const index = path.indexOf(marker);
+    if (index >= 0) path = path.slice(index + marker.length);
+  }
+  return path.replace(/^(?:\.\/)+/, '');
+}
+
+function previewFileTarget(
+  workflow: WorkflowState,
+  path: string,
+  followLatest: boolean,
+  hasFile: (path: string) => boolean,
+) {
+  const binding = fileVersion(workflow, path);
+  let version = binding?.version;
+  const current = binding?.node.versions?.find(
+    (item) => item.id === (binding.node.currentVersionId || binding.node.id),
+  );
+  if (followLatest && current && current.id !== version?.id) {
+    const latestPath = versionFile(current, path);
+    if (latestPath && (hasFile(latestPath) || !hasFile(path))) {
+      path = latestPath;
+      version = current;
+    } else followLatest = false;
+  }
+  return {
+    path,
+    moduleId: binding?.node.id,
+    versionId: version?.id,
+    followLatest: !!binding && followLatest,
+  };
+}
+
 async function previewContent(sessionId: string, path: string, updatedAt?: number) {
   const resolved = await api.resolveFile(sessionId, path);
   return {
@@ -66,6 +107,11 @@ export default function App() {
   const viewer = useRef(crypto.randomUUID());
   const [presentation, setPresentation] = useState<PresentationState>();
   const [session, setSession] = useState<ResearchSession>();
+  const files = useMemo(
+    () => new Map(flatten(session?.artifacts ?? []).map((file) => [file.path, file])),
+    [session?.artifacts],
+  );
+  const hasFile = (path: string) => files.has(path);
   const [loggedOut, setLoggedOut] = useState(false);
   const [error, setError] = useState('');
   const [sidebar, setSidebar] = useState(() => window.innerWidth > 860);
@@ -179,7 +225,6 @@ export default function App() {
   const resolvingTabs = useRef(new Set<string>());
   useEffect(() => {
     if (!session) return;
-    const files = new Map(flatten(session.artifacts).map((file) => [file.path, file]));
     for (const tab of previewTabs) {
       if (!tab.path || resolvingTabs.current.has(tab.id)) continue;
       const node = session.workflow.nodes.find((node) => node.id === tab.moduleId);
@@ -364,40 +409,37 @@ export default function App() {
       void api.presentationVisible(activeId, false, viewer.current).catch(() => {});
     };
   }, [activeId, showFlow, hasPreviewTabs, connected]);
+  function resolveToolFile(reference: string) {
+    if (!session) return;
+    let path = workspaceFileReference(reference, session);
+    if (!path || path.split('/').some((part) => !part || part.startsWith('.'))) return;
+    let target = previewFileTarget(session.workflow, path, true, hasFile);
+    if (!target.moduleId && !files.has(path)) {
+      const matches = [...files.keys()].filter((file) => file.endsWith('/' + path));
+      if (matches.length !== 1) return;
+      path = matches[0];
+      target = previewFileTarget(session.workflow, path, true, hasFile);
+    }
+    const file = files.get(target.path);
+    if (file) return { path, name: file.name, targetPath: file.path };
+  }
   async function openPreviewFile(path: string, name: string, followLatest = true) {
     if (!session) return;
     const sessionId = session.id;
     let openedTabId: string | undefined;
-    if (session.workspacePath && path.startsWith(session.workspacePath + '/'))
-      path = path.slice(session.workspacePath.length + 1);
-    if (session.workspaceDir) {
-      const marker = `/workspace/${session.workspaceDir}/`,
-        index = path.indexOf(marker);
-      if (index >= 0) path = path.slice(index + marker.length);
-    }
+    path = workspaceFileReference(path, session);
     try {
-      path = (await api.resolveFile(sessionId, path)).path;
-      const binding = fileVersion(session.workflow, path);
-      let version = binding?.version;
-      const current = binding?.node.versions?.find(
-        (item) => item.id === (binding.node.currentVersionId || binding.node.id),
-      );
-      if (followLatest && current && current.id !== version?.id) {
-        const latestPath = versionFile(current, path);
-        if (latestPath) {
-          path = latestPath;
-          version = current;
-        } else followLatest = false;
+      let target = previewFileTarget(session.workflow, path, followLatest, hasFile);
+      if (!target.moduleId) {
+        path = (await api.resolveFile(sessionId, path)).path;
+        target = previewFileTarget(session.workflow, path, followLatest, hasFile);
       }
+      const { path: previewPath, ...metadata } = target;
+      path = previewPath;
       if (active.current !== sessionId) return;
       setInspectorView('preview');
       const existing = previewTabs.find((tab) => tab.path === path);
       const id = existing?.id || `file-${path}`;
-      const metadata = {
-        moduleId: binding?.node.id,
-        versionId: version?.id,
-        followLatest: !!binding && followLatest,
-      };
       if (existing) {
         setPreviewTabs((old) => old.map((tab) => (tab.id === id ? { ...tab, ...metadata } : tab)));
         setActivePreviewId(id);
@@ -416,7 +458,7 @@ export default function App() {
         },
       ]);
       setActivePreviewId(id);
-      const stamp = flatten(session.artifacts).find((file) => file.path === path)?.updatedAt;
+      const stamp = files.get(path)?.updatedAt;
       const content = await previewContent(sessionId, path, stamp);
       if (active.current === sessionId)
         setPreviewTabs((old) => old.map((tab) => (tab.id === id ? { ...tab, ...content } : tab)));
@@ -683,6 +725,7 @@ export default function App() {
           onRetry={(id) => act(() => api.retry(session.id, id)).catch(() => {})}
           onAnswer={(id, value) => api.answer(session.id, id, value).then(() => {})}
           onPreviewFile={openPreviewFile}
+          resolveToolFile={resolveToolFile}
           reportError={reportError}
         />
       ) : (
@@ -819,6 +862,7 @@ export default function App() {
         <SettingsPanel
           key={session?.id || 'new'}
           sessionId={session?.id}
+          templates={session?.artifacts.find((artifact) => artifact.path === 'templates')?.children}
           onClose={() => setShowSettings(false)}
           reportError={reportError}
           models={models}
