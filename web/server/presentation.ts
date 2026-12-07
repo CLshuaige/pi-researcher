@@ -343,17 +343,17 @@ export class PresentationManager {
   async visible(s: StoredSession, visible: boolean, viewer = 'default') {
     if (!this.store.sessions.has(s.id) || this.closed) return;
     const e = this.entry(s.id);
-    if (visible) {
-      e.viewers.add(viewer);
-      e.visible = true;
+    if (visible) e.viewers.add(viewer);
+    else e.viewers.delete(viewer);
+    e.visible = e.viewers.size > 0;
+    if (!e.visible) {
+      // Visibility controls scheduling, not the lifetime of the current model request.
+      clearTimeout(e.timers);
+      e.timers = undefined;
+    } else {
       e.paused = false;
       await this.state(s);
       await this.observe(s);
-    } else {
-      // Closing the panel must not abort in-flight boards or pause generation; it only stops
-      // counting viewers so previews can be throttled. Generation continues to completion.
-      e.viewers.delete(viewer);
-      e.visible = e.viewers.size > 0;
     }
   }
   async enable(s: StoredSession) {
@@ -570,9 +570,7 @@ export class PresentationManager {
   }
   private async collect(s: StoredSession, e: Entry) {
     const epoch = e.epoch;
-    // Generation is driven by stage completion (observe on every refresh), not by whether the
-    // presentation panel happens to be open; visibility only affects emit/scheduling of previews.
-    if (e.paused || !e.state.enabled || this.closed || this.blocked(s)) return;
+    if (!e.visible || e.paused || !e.state.enabled || this.closed || this.blocked(s)) return;
     let preserved = false;
     for (const stage of s.workflow.nodes) {
       const holder = this.holder(s, stage);
@@ -589,7 +587,7 @@ export class PresentationManager {
           } catch {
             /* Retain legacy reading without calling the model. */
           }
-          if (epoch !== e.epoch || e.paused || this.closed) return;
+          if (epoch !== e.epoch || e.paused || !e.visible || this.closed) return;
         }
       }
       e.state.facts[stage.id] = {
@@ -613,7 +611,7 @@ export class PresentationManager {
         try {
           snapshot = await this.snapshot(s, stage, version, inputKey);
         } catch (error) {
-          if (epoch !== e.epoch || e.paused || this.closed) return;
+          if (epoch !== e.epoch || e.paused || !e.visible || this.closed) return;
           this.board(s, stage.id, version.id, {
             status: 'failed',
             inputKey,
@@ -625,7 +623,7 @@ export class PresentationManager {
           await this.save(s);
           continue;
         }
-        if (epoch !== e.epoch || e.paused || this.closed || this.blocked(s)) return;
+        if (epoch !== e.epoch || e.paused || !e.visible || this.closed || this.blocked(s)) return;
         e.seen.set(key, inputKey);
         e.desired.set(key, snapshot);
         this.board(s, stage.id, version.id, {
@@ -833,6 +831,7 @@ export class PresentationManager {
   private schedule(s: StoredSession) {
     const e = this.entry(s.id);
     if (
+      !e.visible ||
       e.paused ||
       !e.state.enabled ||
       e.active ||
@@ -856,6 +855,7 @@ export class PresentationManager {
       this.activeCount >= 2 ||
       this.blocked(s) ||
       e.active ||
+      !e.visible ||
       e.paused ||
       this.closed ||
       !e.desired.size
