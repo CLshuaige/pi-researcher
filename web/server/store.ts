@@ -104,7 +104,9 @@ export class SessionStore {
   /** 传 owner 即按门户用户过滤；内部调用方（展板、pi 桥接）不传，属宿主视角。 */
   get(id: string, owner?: SessionOwner) {
     const session = this.sessions.get(id);
-    if (!session || session.phase === 'archived' || (owner && !ownedBy(session, owner)))
+    // 服务端自带的示例会话没有归属人，放开给所有登录用户预览（demo 模式不跑真实研究）。
+    const isSample = session?.mode === 'demo' && !session.userId;
+    if (!session || session.phase === 'archived' || (!isSample && owner && !ownedBy(session, owner)))
       throw Object.assign(new Error('会话不存在'), { status: 404 });
     return session;
   }

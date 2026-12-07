@@ -13,7 +13,8 @@ services:
       API_HOST: 0.0.0.0
       # 前端独立部署且直连本 API 时，填它的具体来源，逗号分隔；走同源反代则留空
       # API_ALLOWED_ORIGINS: "http://192.168.23.x:8080,https://your-frontend.example"
-      # 密钥走挂载的 .env（BLSC_API_KEY），或在此显式覆盖
+      # 网关密钥写在同目录的 .env（BLSC_API_KEY=sk-xxx），由 index.ts loadEnvFile 读入、sync-models 渲染进卷；
+      # 不要在这里加 BLSC_API_KEY: ${…:-}，空串一旦固化进容器 env 就会挡住 .env，换 key 只能靠重建容器
       # 研究工作区放进 pin_data 卷（与 drafts 同一文件系统），否则定稿 rename 会 EXDEV 跨设备失败
       GEWU_WORKSPACE_DIR: .pi/web/workspace
       # ── 门户鉴权（与旧版 ai_researcher 共用 ai_researcher_session 登录态）──

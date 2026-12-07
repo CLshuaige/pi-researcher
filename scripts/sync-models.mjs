@@ -20,9 +20,12 @@ export async function syncModelConfiguration(root, agentDir) {
   }
   config.providers ||= {};
   for (const [id, source] of Object.entries(template.providers || {})) {
+    // "$VAR" 占位符按真实环境值渲染；变量为空则保留现有值，UI 手填的明文不会被清掉
+    const reference = String(source.apiKey || '');
+    const resolved = reference.startsWith('$') ? process.env[reference.slice(1)] : undefined;
     const provider = config.providers[id];
     if (!provider) {
-      config.providers[id] = source;
+      config.providers[id] = resolved ? { ...source, apiKey: resolved } : source;
       changed = true;
       continue;
     }
@@ -31,6 +34,10 @@ export async function syncModelConfiguration(root, agentDir) {
         provider[key] = value;
         changed = true;
       }
+    }
+    if (resolved && provider.apiKey !== resolved) {
+      provider.apiKey = resolved;
+      changed = true;
     }
     provider.models ||= [];
     const modelsById = new Map(provider.models.map(model => [model.id, model]));
