@@ -43,13 +43,31 @@ export function atomicWrite(path: string, content: string): void {
   finally { rmSync(temp, { force: true }); }
 }
 
+/** Locks held by live objects in this process, keyed by canonical file. */
+const heldLocks = new Map<string, string>();
+
+/** A recorded owner is dead only when it cannot possibly be running: an unknown
+ * pid, a recycled pid (birth identity changed), or this same process with no live
+ * holder — the orphan left when a session is disposed while a job still counts as running. */
+function ownerIsDead(previous: { pid?: unknown; identity?: unknown }, key: string): boolean {
+  if (!Number.isInteger(previous.pid)) return true;
+  const pid = previous.pid as number;
+  if (pid === process.pid) return !heldLocks.has(key);
+  if (!alive(pid)) return true;
+  return typeof previous.identity === "string" && processIdentity(pid) !== previous.identity;
+}
+
 /** Atomic acquisition; a separate short recovery guard prevents two reclaimers
  * from removing a newly acquired live lock after observing the same dead owner. */
 export function acquireOwnerLock(file: string): () => void {
   mkdirSync(dirname(file), { recursive: true });
+  const key = resolve(file);
   const token = randomUUID();
-  const acquire = () => writeFileSync(file, JSON.stringify({ pid: process.pid, token }), { flag: "wx", mode: 0o600 });
-  try { acquire(); }
+  const claim = () => {
+    writeFileSync(file, JSON.stringify({ pid: process.pid, identity: processIdentity(process.pid), token }), { flag: "wx", mode: 0o600 });
+    heldLocks.set(key, token);
+  };
+  try { claim(); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     const recovery = `${file}.recovery`;
@@ -57,14 +75,14 @@ export function acquireOwnerLock(file: string): () => void {
     catch { throw new Error(`Task is locked or its owner recovery is in progress: ${file}`); }
     try {
       if (existsSync(file)) {
-        const previous = JSON.parse(readFileSync(file, "utf8"));
-        if (!Number.isInteger(previous.pid) || alive(previous.pid)) throw new Error(`Task is locked by a live or unknown owner: ${file}`);
-        rmSync(file);
+        if (ownerIsDead(JSON.parse(readFileSync(file, "utf8")), key)) rmSync(file);
+        else throw new Error(`Task is locked by a live or unknown owner: ${file}`);
       }
-      acquire();
+      claim();
     } finally { rmSync(recovery, { force: true }); }
   }
   return () => {
+    if (heldLocks.get(key) === token) heldLocks.delete(key);
     if (existsSync(file) && JSON.parse(readFileSync(file, "utf8")).token === token) rmSync(file);
   };
 }

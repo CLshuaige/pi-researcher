@@ -127,6 +127,8 @@ export class ResearchController {
       if (close) {
         clearInterval(this.jobTimer);
         this.ui?.setWidget('research-jobs', undefined); this.jobsWidget = '';
+        // A closing pause orphans this instance, so its lock must go even while jobs still count as running.
+        this.release?.(); this.release = undefined;
       }
     };
     this.pausing = work().finally(() => { this.pausing = undefined; this.releaseIfIdle(); });

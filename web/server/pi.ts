@@ -781,6 +781,8 @@ export class PiBridge {
   async release(s: StoredSession) {
     const live = this.live.get(s.id);
     if (live) {
+      // dispose() never notifies extensions; without this the researcher keeps its lock.
+      await live.session.extensionRunner.emit({ type: 'session_shutdown', reason: 'new' });
       live.unsubscribe();
       live.session.dispose();
       this.live.delete(s.id);
@@ -826,6 +828,7 @@ export class PiBridge {
       throw Object.assign(new Error('此消息尚未进入 Pi 上下文，无法定位编辑分支'), { status: 409 });
     }
     const manager = live.session.sessionManager;
+    await live.session.extensionRunner.emit({ type: 'session_shutdown', reason: 'reload' });
     live.unsubscribe();
     live.session.dispose();
     this.live.delete(s.id);
