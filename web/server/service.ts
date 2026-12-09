@@ -387,7 +387,11 @@ export class ResearchService {
           s, false, normalized === 'pause' ? '用户已暂停研究' : '用户已停止研究',
         );
       await this.bridge.command(s, normalized);
-      if (normalized === 'resume') this.presentation.resume(s);
+      if (normalized === 'resume') {
+        // A resumed run invalidates the failure that blocked it; only send() cleared this field before.
+        delete s.error;
+        this.presentation.resume(s);
+      }
     }
     this.changed(s);
   }

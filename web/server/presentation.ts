@@ -1205,9 +1205,12 @@ export class PresentationManager {
             return result;
           },
           style: async (css) => {
-            if (!job.previous) throw new Error('没有已有展板，请先编写 HTML。');
             if (!reads) throw new Error('请先读取本次实际研究材料。');
             if (/<\/?style\b/i.test(css)) throw new Error('css 参数不包含 style 标签。');
+            // 首次绘制没有旧展板，此时模型要的「改样式」作用在它刚写完的那份草稿上。
+            const base =
+              job.previous || (await readFile(draft, 'utf8').catch(() => ''));
+            if (!base.trim()) throw new Error('没有已有展板，请先编写 HTML。');
             job.snapshot.reads = [
               ...new Set([
                 ...(job.snapshot.reads || []),
@@ -1215,7 +1218,7 @@ export class PresentationManager {
               ]),
             ];
             await job.publish(
-              job.previous.replace(/<style id="presentation-restyle">[\s\S]*?<\/style>/g, '') +
+              base.replace(/<style id="presentation-restyle">[\s\S]*?<\/style>/g, '') +
                 `<style id="presentation-restyle">${css}</style>`,
             );
             delivered = true;

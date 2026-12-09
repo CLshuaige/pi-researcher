@@ -170,7 +170,7 @@ export function presentationExtension(job: PresentationJob): ExtensionFactory {
       label: "Publish research board",
       executionMode: "sequential",
       description:
-        "Publish the assigned HTML draft after editing it with native read/edit/write tools: call with {}. Alternatively supply html for a new board, or css alone for style changes. A successful call is required for delivery.",
+        "Publish the assigned HTML draft after editing it with native read/edit/write tools: call with {}. Alternatively supply html to publish new board content, or css alone for style changes, which restyles the published board or the assigned draft while nothing is published yet. A successful call is required for delivery.",
       parameters: Type.Object(
         {
           html: Type.Optional(Type.String({ minLength: 1, maxLength: 60000 })),
