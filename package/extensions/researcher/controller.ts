@@ -159,11 +159,14 @@ export class ResearchController {
           const details = entry.message.details as { asyncId?: string; asyncDir?: string } | undefined;
           if (!entry.message.isError && details?.asyncId) {
             let terminal = false;
-            if (details.asyncDir) try {
+            // A container rebuild wipes /tmp run records; a run with no record left can never report back.
+            if (details.asyncDir && !existsSync(details.asyncDir)) {
+              terminal = true;
+              this.terminalSubagents.set(details.asyncId, { state: 'failed', error: '子任务运行记录已随服务重建清除，无法确认结果。' });
+            } else if (details.asyncDir) try {
               const status = JSON.parse(readFileSync(join(details.asyncDir, 'status.json'), 'utf8'));
+              if (status.runId === details.asyncId) reconcileOrphanWorkflow(dirname(details.asyncDir), status, this.processStartedAt);
               terminal = status.runId === details.asyncId && ['complete', 'failed', 'partial', 'paused', 'stopped', 'cancelled'].includes(status.state);
-              if (!terminal && status.runId === details.asyncId)
-                terminal = reconcileOrphanWorkflow(dirname(details.asyncDir), status, this.processStartedAt);
               if (terminal) {
                 const resultPath = status.mode === 'workflow' || status.workflowChildren ? join(details.asyncDir, 'workflow-result.json') : undefined;
                 const result = resultPath && existsSync(resultPath) ? JSON.parse(readFileSync(resultPath, 'utf8')) : status;

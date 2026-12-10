@@ -143,33 +143,43 @@ function childResult(
 const TERMINAL_RUN_STATES = ['complete', 'completed', 'failed', 'partial', 'paused', 'stopped', 'cancelled', 'timed_out'];
 
 /**
- * A workflow run is supervised by the process that launched it, so a service restart
- * leaves its record claiming `running` while every child run is already terminal.
- * Downgrade such an orphan in place; a run touched after this process started is left alone.
+ * A workflow run is supervised by the process that launched it, so a service restart can
+ * leave its children snapshot claiming `running` while every child run is already terminal.
+ * Each non-terminal child is checked against its own run record, which is authoritative;
+ * nothing is touched while any child is still alive.
  */
 export function reconcileOrphanWorkflow(runsRoot: string, record: Record<string, any>, processStartedAt: number): boolean {
-  if (record.state !== 'running') return false;
   const children = object(record.workflowChildren).children;
   if (!Array.isArray(children) || !children.length) return false;
-  if (Number(record.lastUpdate) >= processStartedAt) return false;
+  // A record untouched since before this process existed has no supervisor left to update it.
+  const unsupervised = Number(record.lastUpdate) < processStartedAt;
+  let changed = false;
   for (const raw of children) {
     const child = object(raw);
     if (TERMINAL_RUN_STATES.includes(String(child.state))) continue;
     let status: Record<string, any>;
     try {
       status = JSON.parse(readFileSync(join(runsRoot, String(child.runId), 'status.json'), 'utf8'));
-    } catch {
-      return false;
+    } catch (error) {
+      if (!unsupervised) return false;
+      child.state = 'failed';
+      child.error = '子任务记录随服务重启丢失，无法确认结果。';
+      changed = true;
+      continue;
     }
     if (!TERMINAL_RUN_STATES.includes(String(status.state))) return false;
     child.state = String(status.state) === 'complete' ? 'completed' : String(status.state);
     child.error = [status.error, ...(Array.isArray(status.steps) ? status.steps.map((step: unknown) => object(step).error) : [])]
       .find((value): value is string => typeof value === 'string' && Boolean(value))
       || '子任务进程随服务重启消失，未写出结果。';
+    changed = true;
   }
-  record.workflowChildren.workflowState = 'failed';
-  record.state = 'failed';
-  record.error = '并行子任务在服务重启中全部终止，工作流没有收到完成事件。';
+  if (!changed) return false;
+  if (record.state === 'running' && unsupervised) {
+    record.workflowChildren.workflowState = 'failed';
+    record.state = 'failed';
+    record.error = '并行子任务在服务重启中全部终止，工作流没有收到完成事件。';
+  }
   return true;
 }
 

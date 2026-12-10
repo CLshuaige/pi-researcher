@@ -246,6 +246,22 @@ export async function refreshSubSessions(session: StoredSession, workspace: stri
     );
   });
   for (const child of session.subSessions) {
+    // A container rebuild wipes /tmp run records; an unsettled card would otherwise stay "running" forever.
+    if (child.kind === 'subagent' && child.asyncDir && (child.status === 'running' || child.status === 'pending')) {
+      const present = await internalPath(child.asyncDir, 'status.json').then(() => true, () => false);
+      if (!present) {
+        child.status = 'failed';
+        child.outcome = 'failed';
+        child.summary = '子任务运行记录已随服务重建清除，无法确认结果；产物以工作区文件为准。';
+        child.endedAt = Date.now();
+        child.workflowIncomplete = true;
+        child.workflowChildren = (child.workflowChildren || []).map((item) =>
+          item.status === 'running' || item.status === 'pending'
+            ? { ...item, status: 'failed' as const, error: '运行记录已随服务重建清除。' }
+            : item);
+        for (const message of child.messages) if (message.status === 'running') message.status = 'failed';
+      }
+    }
     let outputDir: string | undefined;
     try {
       if (child.kind === 'subagent' && child.asyncRunId && child.asyncDir) {
