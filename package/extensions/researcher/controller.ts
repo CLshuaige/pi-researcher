@@ -11,7 +11,7 @@ import { ChecklistStore, checklistState, currentModule, requireCurrentModule } f
 import { acquireOwnerLock, atomicWrite, workspacePath } from './store.ts';
 import type { ResearchRunner } from './runner.ts';
 import { normalizeRoleDelegation } from './delegation.ts';
-import { parseWorkflowResults, type WorkflowResults } from '../shared/subagent-results.ts';
+import { parseWorkflowResults, reconcileOrphanWorkflow, type WorkflowResults } from '../shared/subagent-results.ts';
 
 export const managerPrompt = `New input does not always require another full scientific workflow. With no planned modules, a conversational question may finish through resolve(response); a real research request still requires planning and execution. Read-only questions can be answered from project materials and resolved with response; no stage execution is needed. Requests to save analysis or modify completed work require research_checklist(action: followup), bound to the actual instructionId and target moduleId. Use kind=analysis for supplementary findings without changing the accepted method; use kind=revision when updating the formal method/report or another accepted stage. Read the returned new module ID and followup.outputDir, then start it. Work only on the user's requested scope, reuse prior evidence, do not redo a whole Skill workflow unnecessarily, and never rerun downstream experiments/reports without authorization. New artifacts stay in outputDir; prior accepted artifacts are read-only. Before using a stage's outputs, consult versions/currentVersionId rather than assuming its old fixed path is current. When one user request explicitly asks for multiple stage revisions (such as experiments and the report), declare all targetModules on its first followup and execute them sequentially using the same instructionId. After each acceptance inspect remainingModuleIds, register the next authorized followup, and do not ask the user to repeat already authorized work. The instruction resolves only after all declared targets are delivered. Single-stage acceptance still resolves its bound instruction. Never resolve an artifact request merely in prose, or claim a blocked write succeeded. needsReview records downstream applicability concerns, not authorization to execute them.
 
@@ -52,6 +52,8 @@ export class ResearchController {
   private delegationQueries = 0;
   private discoveredSpecialists = new Set<string>();
   private asyncDelegations = new Set<string>();
+  /** Runs last touched before this process existed can no longer be supervised by anyone. */
+  private readonly processStartedAt = Date.now() - Math.round(process.uptime() * 1000);
   private roleRequests = new Map<string, unknown[]>();
   private terminalSubagents = new Map<string, { state: string; error?: string; workflow?: WorkflowResults }>();
   private statusQueries = new Map<string, number>();
@@ -160,6 +162,8 @@ export class ResearchController {
             if (details.asyncDir) try {
               const status = JSON.parse(readFileSync(join(details.asyncDir, 'status.json'), 'utf8'));
               terminal = status.runId === details.asyncId && ['complete', 'failed', 'partial', 'paused', 'stopped', 'cancelled'].includes(status.state);
+              if (!terminal && status.runId === details.asyncId)
+                terminal = reconcileOrphanWorkflow(dirname(details.asyncDir), status, this.processStartedAt);
               if (terminal) {
                 const resultPath = status.mode === 'workflow' || status.workflowChildren ? join(details.asyncDir, 'workflow-result.json') : undefined;
                 const result = resultPath && existsSync(resultPath) ? JSON.parse(readFileSync(resultPath, 'utf8')) : status;

@@ -5,7 +5,10 @@ import type { StoredSession } from './store.ts';
 import { researchAgentRole } from '../shared/research.ts';
 import { thinkingText } from './thinking.ts';
 import { flattenFiles } from './files.ts';
-import { parseWorkflowResults } from '../../package/extensions/shared/subagent-results.ts';
+import { parseWorkflowResults, reconcileOrphanWorkflow } from '../../package/extensions/shared/subagent-results.ts';
+
+/** Restarts end in-process workflow supervisors, so this process cannot own older runs. */
+const processStartedAt = Date.now() - Math.round(process.uptime() * 1000);
 
 function object(value: unknown): Record<string, any> {
   return value && typeof value === 'object' ? (value as Record<string, any>) : {};
@@ -251,6 +254,7 @@ export async function refreshSubSessions(session: StoredSession, workspace: stri
         if (basename(directory) !== child.asyncRunId) throw new Error('Async run directory mismatch');
         const record = JSON.parse(await readFile(await internalPath(directory, 'status.json'), 'utf8'));
         if (record.runId !== child.asyncRunId) throw new Error('Async run identity mismatch');
+        reconcileOrphanWorkflow(dirname(directory), record, processStartedAt);
         let workflowResult: unknown;
         if (record.mode === 'workflow' || record.workflowChildren || child.requestedTasks?.length) try {
           const resultPath = await internalPath(directory, 'workflow-result.json');
