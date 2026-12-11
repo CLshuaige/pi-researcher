@@ -140,7 +140,7 @@ function childResult(
   };
 }
 
-const TERMINAL_RUN_STATES = ['complete', 'completed', 'failed', 'partial', 'paused', 'stopped', 'cancelled', 'timed_out'];
+export const TERMINAL_RUN_STATES = ['complete', 'completed', 'failed', 'partial', 'paused', 'stopped', 'cancelled', 'timed_out'];
 
 /**
  * A workflow run is supervised by the process that launched it, so a service restart can

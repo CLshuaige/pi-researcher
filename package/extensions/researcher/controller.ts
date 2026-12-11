@@ -11,7 +11,7 @@ import { ChecklistStore, checklistState, currentModule, requireCurrentModule } f
 import { acquireOwnerLock, atomicWrite, workspacePath } from './store.ts';
 import type { ResearchRunner } from './runner.ts';
 import { normalizeRoleDelegation } from './delegation.ts';
-import { parseWorkflowResults, reconcileOrphanWorkflow, type WorkflowResults } from '../shared/subagent-results.ts';
+import { parseWorkflowResults, reconcileOrphanWorkflow, TERMINAL_RUN_STATES, type WorkflowResults } from '../shared/subagent-results.ts';
 
 export const managerPrompt = `New input does not always require another full scientific workflow. With no planned modules, a conversational question may finish through resolve(response); a real research request still requires planning and execution. Read-only questions can be answered from project materials and resolved with response; no stage execution is needed. Requests to save analysis or modify completed work require research_checklist(action: followup), bound to the actual instructionId and target moduleId. Use kind=analysis for supplementary findings without changing the accepted method; use kind=revision when updating the formal method/report or another accepted stage. Read the returned new module ID and followup.outputDir, then start it. Work only on the user's requested scope, reuse prior evidence, do not redo a whole Skill workflow unnecessarily, and never rerun downstream experiments/reports without authorization. New artifacts stay in outputDir; prior accepted artifacts are read-only. Before using a stage's outputs, consult versions/currentVersionId rather than assuming its old fixed path is current. When one user request explicitly asks for multiple stage revisions (such as experiments and the report), declare all targetModules on its first followup and execute them sequentially using the same instructionId. After each acceptance inspect remainingModuleIds, register the next authorized followup, and do not ask the user to repeat already authorized work. The instruction resolves only after all declared targets are delivered. Single-stage acceptance still resolves its bound instruction. Never resolve an artifact request merely in prose, or claim a blocked write succeeded. needsReview records downstream applicability concerns, not authorization to execute them.
 
@@ -52,6 +52,7 @@ export class ResearchController {
   private delegationQueries = 0;
   private discoveredSpecialists = new Set<string>();
   private asyncDelegations = new Set<string>();
+  private asyncDirs = new Map<string, string>();
   /** Runs last touched before this process existed can no longer be supervised by anyone. */
   private readonly processStartedAt = Date.now() - Math.round(process.uptime() * 1000);
   private roleRequests = new Map<string, unknown[]>();
@@ -153,11 +154,12 @@ export class ResearchController {
       this.release = release; this.enabled = true; this.closing = false;
       this.ui = ctx.ui; this.context = ctx; this.generation++;
       // Restore outstanding native runs when reopening a persisted main session.
-      this.asyncDelegations.clear(); this.roleRequests.clear(); this.terminalSubagents.clear(); this.statusQueries.clear();
+      this.asyncDelegations.clear(); this.asyncDirs.clear(); this.roleRequests.clear(); this.terminalSubagents.clear(); this.statusQueries.clear();
       for (const entry of ctx.sessionManager?.getBranch() ?? []) {
         if (entry.type === 'message' && entry.message.role === 'toolResult' && entry.message.toolName === 'subagent') {
           const details = entry.message.details as { asyncId?: string; asyncDir?: string } | undefined;
           if (!entry.message.isError && details?.asyncId) {
+            if (details.asyncDir) this.asyncDirs.set(details.asyncId, details.asyncDir);
             let terminal = false;
             // A container rebuild wipes /tmp run records; a run with no record left can never report back.
             if (details.asyncDir && !existsSync(details.asyncDir)) {
@@ -252,6 +254,7 @@ export class ResearchController {
   }
   private refreshJobs(initial = false) {
     if (!this.release || this.closing || !this.store) return;
+    this.reconcileDelegations();
     try {
       const jobs = this.store.files.jobs();
       for (const job of jobs) {
@@ -274,6 +277,51 @@ export class ResearchController {
       this.ui?.notify(`Cannot inspect managed jobs: ${String(error)}`, 'error');
       void this.pause('Managed job state unavailable');
     }
+  }
+  /** A restart can kill a child after activate() admitted it but before any completion event exists. */
+  private reconcileDelegations() {
+    if (!this.active || !this.store || !this.asyncDelegations.size) return;
+    try {
+      let settled = false;
+      for (const id of [...this.asyncDelegations]) {
+        const dir = this.asyncDirs.get(id);
+        if (!dir) continue;
+        let state: string;
+        let error: string | undefined;
+        let workflow: WorkflowResults | undefined;
+        if (!existsSync(dir)) {
+          state = 'failed';
+          error = '子任务运行记录已随服务重建清除，无法确认结果。';
+        } else {
+          let status: Record<string, any>;
+          try { status = JSON.parse(readFileSync(join(dir, 'status.json'), 'utf8')); } catch { continue; }
+          if (status.runId !== id) continue;
+          reconcileOrphanWorkflow(dirname(dir), status, this.processStartedAt);
+          const children = (status.workflowChildren as { children?: unknown[] } | undefined)?.children;
+          const terminal = TERMINAL_RUN_STATES.includes(String(status.state));
+          // A single-child run has no children snapshot to reconcile; a record frozen before this process existed has no supervisor left.
+          const orphanSingle = !terminal && (!Array.isArray(children) || !children.length) && Number(status.lastUpdate) < this.processStartedAt;
+          if (!terminal && !orphanSingle) continue;
+          state = terminal ? String(status.state) : 'failed';
+          error = typeof status.error === 'string' ? status.error : orphanSingle ? '子任务进程随服务重启消失，未写出结果。' : undefined;
+          const resultPath = status.mode === 'workflow' || status.workflowChildren ? join(dir, 'workflow-result.json') : undefined;
+          const result = resultPath && existsSync(resultPath) ? JSON.parse(readFileSync(resultPath, 'utf8')) : status;
+          workflow = parseWorkflowResults(result.runId === id ? result : status, this.roleRequests.get(id) ?? [], path => this.artifactExists(path));
+          if (workflow) state = workflow.status;
+        }
+        this.asyncDelegations.delete(id);
+        this.roleRequests.delete(id);
+        this.terminalSubagents.set(id, { state, ...(error ? { error } : {}), ...(workflow ? { workflow } : {}) });
+        if (this.terminalSubagents.size > 12) this.terminalSubagents.delete(this.terminalSubagents.keys().next().value!);
+        const c = this.store.read();
+        if (c && this.store.files.recordEvent({ id: `reconcile:${id}:${state}`, type: 'job', time: Date.now(), researchId: c.researchId, objectiveRevision: c.objectiveRevision, jobId: id, summary: `Child run ${id.slice(0, 8)} ${state} (reconciled after service restart)` })) {
+          this.store.change(`Reconciled child run ${id.slice(0, 8)}`, () => {});
+        }
+        settled = true;
+      }
+      if (settled) this.resetRepetition();
+      if (this.waiting && !this.asyncDelegations.size && !this.waitRequested && !this.store.files.jobs().some(j => j.status === 'running')) this.leaveWaiting('Child agent result reconciled after service restart');
+    } catch { /* A damaged run record must not pause research; the plugin still owns normal delivery. */ }
   }
   private scheduleWake() {
     if (!this.active || this.pausing || !this.waiting || this.busy) return;
@@ -664,9 +712,10 @@ export class ResearchController {
       const repetition = this.observeToolResult(event);
       if (repetition) return repetition;
       if (event.toolName !== 'subagent') return;
-      const details = event.details as { asyncId?: string } | undefined;
+      const details = event.details as { asyncId?: string; asyncDir?: string } | undefined;
       const tasks = (event.input.args as { tasks?: unknown[] } | undefined)?.tasks;
       if (!event.isError && details?.asyncId && !this.terminalSubagents.has(details.asyncId)) {
+        if (details.asyncDir) this.asyncDirs.set(details.asyncId, details.asyncDir);
         if (!this.asyncDelegations.has(details.asyncId)) { this.resetRepetition(); this.asyncDelegations.add(details.asyncId); }
         if (Array.isArray(tasks)) this.roleRequests.set(details.asyncId, tasks);
       }
