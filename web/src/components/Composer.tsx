@@ -7,6 +7,8 @@ import type { Attachment, MessageQuote, RunStatus } from '../../shared/types';
 
 export function Composer({
   sessionId,
+  researchEnabled,
+  onResearchChange,
   draft = false,
   initialFiles = [],
   status,
@@ -25,6 +27,8 @@ export function Composer({
   onPreviewFile,
 }: {
   sessionId: string;
+  researchEnabled: boolean;
+  onResearchChange: (enabled: boolean) => Promise<void>;
   draft?: boolean;
   initialFiles?: Attachment[];
   status: RunStatus;
@@ -73,8 +77,10 @@ export function Composer({
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [autoMode, setAutoMode] = useState(true);
+  const [switching, setSwitching] = useState(false);
   const [modeSaving, setModeSaving] = useState(false);
   useEffect(() => {
+    if (!researchEnabled) return;
     let cancelled = false;
     const load = () =>
       api
@@ -93,7 +99,7 @@ export function Composer({
       window.removeEventListener('research-config-changed', load);
       window.removeEventListener('focus', load);
     };
-  }, [sessionId, reportError]);
+  }, [sessionId, researchEnabled, reportError]);
   async function toggleMode() {
     if (modeSaving) return;
     setModeSaving(true);
@@ -152,6 +158,16 @@ export function Composer({
   const running = status === 'running' || status === 'waiting' || status === 'stopping';
   const hasInput = !!text.trim() || !!files.length;
   const stopMode = running && !hasInput;
+  const plainStop = !researchEnabled || sessionId === 'demo';
+  const sendLabel = stopMode
+    ? plainStop
+      ? '停止生成'
+      : '暂停研究'
+    : running
+      ? researchEnabled
+        ? '发送纠偏消息'
+        : '补充消息'
+      : '发送消息';
   const hasAttachments = files.length > 0;
   const hasQuote = !!quote;
   const hasQuotes = (quotes?.length ?? 0) > 0;
@@ -163,7 +179,7 @@ export function Composer({
   }, [suggestion]);
 
   async function submit() {
-    if (submitting.current || uploading || !connected || status === 'stopping') return;
+    if (switching || submitting.current || uploading || !connected || status === 'stopping') return;
     submitting.current = true;
     setBusy(true);
     try {
@@ -297,7 +313,11 @@ export function Composer({
               rows={1}
               onChange={(event) => setText(event.target.value)}
               placeholder={
-                running ? '补充信息，或修正当前的研究方向' : '输入消息，或提出你的研究想法'
+                !researchEnabled
+                  ? '输入消息'
+                  : running
+                    ? '补充信息，或修正当前的研究方向'
+                    : '输入消息，或提出你的研究想法'
               }
               aria-label="研究消息"
               disabled={busy || uploading || !connected}
@@ -341,51 +361,63 @@ export function Composer({
             />
             <button
               type="button"
-              disabled={modeSaving || !connected}
-              aria-pressed={autoMode}
-              className={`mode-toggle${autoMode ? ' active' : ''}`}
-              aria-label={autoMode ? '当前为自动运行模式' : '当前为阶段审批模式'}
-              title={autoMode ? '自动运行' : '阶段审批'}
-              onClick={() => void toggleMode()}
+              role="switch"
+              aria-label="科研流程"
+              aria-checked={researchEnabled}
+              className={`mode-toggle research-switch${researchEnabled ? ' active' : ''}`}
+              disabled={switching || busy || modeSaving || !connected || status === 'stopping'}
+              title={researchEnabled ? '关闭科研流程，改用普通对话' : '开启科研流程'}
+              onClick={async () => {
+                setSwitching(true);
+                try {
+                  await onResearchChange(!researchEnabled);
+                } catch {
+                  /* App reports the error; the confirmed mode stays selected. */
+                } finally {
+                  setSwitching(false);
+                }
+              }}
             >
-              {modeSaving ? (
-                <LoaderCircle size={18} className="spin" />
-              ) : autoMode ? (
-                <ShieldCheck size={18} />
-              ) : (
-                <Shield size={18} />
-              )}
+              科研流程：{researchEnabled ? '开' : '关'}
             </button>
+            {researchEnabled && (
+              <button
+                type="button"
+                disabled={switching || modeSaving || !connected}
+                aria-pressed={autoMode}
+                className={`mode-toggle${autoMode ? ' active' : ''}`}
+                aria-label={autoMode ? '当前为自动运行模式' : '当前为阶段审批模式'}
+                title={autoMode ? '自动运行' : '阶段审批'}
+                onClick={() => void toggleMode()}
+              >
+                {modeSaving ? (
+                  <LoaderCircle size={18} className="spin" />
+                ) : autoMode ? (
+                  <ShieldCheck size={18} />
+                ) : (
+                  <Shield size={18} />
+                )}
+              </button>
+            )}
             <div className="composer-spacer" />
             <Button
               type="submit"
               className="send-button"
-              aria-label={
-                stopMode
-                  ? sessionId === 'demo'
-                    ? '停止生成'
-                    : '暂停研究'
-                  : running
-                    ? '发送纠偏消息'
-                    : '发送消息'
-              }
-              title={
-                stopMode
-                  ? sessionId === 'demo'
-                    ? '停止生成'
-                    : '暂停研究'
-                  : running
-                    ? '发送纠偏消息'
-                    : '发送消息'
-              }
+              aria-label={sendLabel}
+              title={sendLabel}
               disabled={
-                busy || uploading || !connected || status === 'stopping' || (!hasInput && !stopMode)
+                switching ||
+                busy ||
+                uploading ||
+                !connected ||
+                status === 'stopping' ||
+                (!hasInput && !stopMode)
               }
             >
               {busy || status === 'stopping' ? (
                 <LoaderCircle size={17} className="spin" />
               ) : stopMode ? (
-                sessionId === 'demo' ? (
+                plainStop ? (
                   <Square size={14} fill="currentColor" />
                 ) : (
                   <Pause size={14} fill="currentColor" />

@@ -1,7 +1,8 @@
 export type RunStatus = 'idle' | 'running' | 'waiting' | 'stopping' | 'interrupted';
 
 /** The parent can finish its turn while the research still owns background work. */
-export function isResearchWaiting(session: Pick<ResearchSession, 'workflow' | 'subSessions'>) {
+export function isResearchWaiting(session: Pick<ResearchSession, 'researchEnabled' | 'workflow' | 'subSessions'>) {
+  if (!session.researchEnabled) return false;
   const state = session.workflow.control?.state;
   if (state === 'paused' || state === 'stopped' || state === 'completed') return false;
   return (
@@ -147,6 +148,7 @@ export interface SubSession {
   workflowIncomplete?: boolean;
 }
 export interface ResearchSession {
+  researchEnabled: boolean;
   /** Drafts are excluded from history until the first user message is persisted. */
   phase?: 'draft' | 'started' | 'archived';
   draftAttachments?: Attachment[];

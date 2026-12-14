@@ -50,6 +50,8 @@ npm --prefix web start
 
 Open [http://127.0.0.1:3001](http://127.0.0.1:3001).
 
+The **科研流程** switch in the web composer is saved per conversation (on by default). Turn it off for ordinary Pi messages: no `/research --` wrapper, checklist progression, or automatic research node panel. Switching modes stops the current turn but keeps the conversation and workspace.
+
 ## Workflow
 
 Task scoping, literature review, hypotheses, method design, experiments, reports, and peer review, selected as needed. Progress and acceptance are tracked in `checklist.json`.

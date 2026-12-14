@@ -57,7 +57,7 @@ export class ResearchService {
       .filter(s => s.mode === 'pi' && s.phase === 'started' && s.resumeOnRestart)
       .map(s => this.exclusive(s.id, async () => {
         // Explicit pause/stop can arrive while another restore is queued.
-        if (!s.resumeOnRestart) return;
+        if (!s.researchEnabled || !s.resumeOnRestart) return;
         s.notice = '正在接续服务重启前的研究。';
         this.changed(s);
         try {
@@ -126,7 +126,7 @@ export class ResearchService {
       s.phase !== 'archived' &&
       (this.listeners.has(s.id) ||
         ['running', 'waiting', 'stopping'].includes(s.status) ||
-        s.subSessions.some((child) => ['running', 'pending'].includes(child.status)));
+        (s.researchEnabled && s.subSessions.some((child) => ['running', 'pending'].includes(child.status))));
     if (!needed) {
       this.stopFileWatches(s.id);
       return;
@@ -185,7 +185,7 @@ export class ResearchService {
       });
       for (const child of children) {
         if (!child.isDirectory() || child.isSymbolicLink()) continue;
-        if (directory === root && child.name === '.research')
+        if (s.researchEnabled && directory === root && child.name === '.research')
           await visit(join(directory, child.name), true);
         else if (control && directory === join(root, '.research')) {
           if (['checklist', 'tasks', 'jobs'].includes(child.name))
@@ -197,7 +197,7 @@ export class ResearchService {
       await visit(root);
       // Native children may store status outside the Workspace. Watch only
       // verified launch directories, never the entire plugin or /tmp tree.
-      for (const child of s.subSessions) {
+      for (const child of s.researchEnabled ? s.subSessions : []) {
         if (
           child.asyncDir &&
           child.asyncRunId &&
@@ -244,7 +244,7 @@ export class ResearchService {
       const files = await listArtifacts(workspace);
       const before = JSON.stringify([s.artifacts, s.workflow, s.subSessions, s.status]);
       s.artifacts = files;
-      if (s.mode === 'pi') {
+      if (s.researchEnabled && s.mode === 'pi') {
         try {
           const checklist = await readChecklist(workspace);
           if (checklist) s.workflow = checklist;
@@ -253,8 +253,10 @@ export class ResearchService {
           s.error = `Checklist 暂不可用：${(error as Error).message}`;
         }
       }
-      await refreshSubSessions(s, workspace);
-      void this.presentation.observe(s).catch(() => {});
+      if (s.researchEnabled) {
+        await refreshSubSessions(s, workspace);
+        void this.presentation.observe(s).catch(() => {});
+      }
       if (s.mode === 'pi' && (s.status === 'idle' || s.status === 'waiting'))
         s.status = isResearchWaiting(s) ? 'waiting' : 'idle';
       if (JSON.stringify([s.artifacts, s.workflow, s.subSessions, s.status]) !== before)
@@ -337,7 +339,7 @@ export class ResearchService {
       s.workspaceDir = dir;
     }
     s.title = title;
-    this.presentation.resume(s);
+    if (s.researchEnabled) this.presentation.resume(s);
     this.changed(s);
     await this.refresh(s);
   }
@@ -370,7 +372,25 @@ export class ResearchService {
       ),
     );
   }
+  async setResearchEnabled(s: StoredSession, enabled: boolean) {
+    if (s.researchEnabled === enabled) return;
+    // A paused manager can wake on input. Stop it and discard its extension runtime,
+    // but keep the SDK session file, transcript, and workspace for the next turn.
+    if (s.mode === 'pi') await this.bridge.switchRuntime(s);
+    else await this.stop(s);
+    if (!enabled) await this.presentation.suspend(s, false, '科研流程已关闭');
+    this.stopFileWatches(s.id);
+    s.researchEnabled = enabled;
+    s.status = 'idle';
+    delete s.resumeOnRestart;
+    delete s.question;
+    delete s.notice;
+    this.changed(s);
+    this.store.save(s);
+    if (enabled && s.phase === 'started' && s.mode === 'pi') await this.presentation.enable(s).catch(() => {});
+  }
   async command(s: StoredSession, command: string) {
+    if (!s.researchEnabled) throw Object.assign(new Error('科研流程已关闭'), { status: 409 });
     const normalized = command.trim().replace(/^\/(?:researcher|research)(?=\s|$)\s*/i, '');
     if (
       !/^(?:status|capabilities|help|pause|stop|resume|inspect(?:\s+\S+)?|init(?:\s+.+)?)$/.test(
@@ -405,7 +425,7 @@ export class ResearchService {
   ) {
     if (requestId && s.messages.some((m) => m.role === 'user' && m.requestId === requestId)) return;
 
-    const explicit = text.trim().match(/^\/(?:researcher|research)(?=\s|$)\s*(.*)$/i);
+    const explicit = s.researchEnabled && text.trim().match(/^\/(?:researcher|research)(?=\s|$)\s*(.*)$/i);
     if (explicit) {
       if (
         /^(?:status|capabilities|help|pause|stop|resume|inspect|init)(?:\s|$)/.test(explicit[1])
@@ -419,7 +439,8 @@ export class ResearchService {
     }
     if (s.status === 'stopping')
       throw Object.assign(new Error('正在停止，请稍候再发送'), { status: 409 });
-    await this.prepareName(s, text);
+    if (s.researchEnabled) await this.prepareName(s, text);
+    else if (s.phase === 'draft' && s.title === '新研究') s.title = fallbackProjectName(text) || '新对话';
     const firstMessage = s.messages.length === 0;
     if (s.phase === 'draft') {
       const oldRoot = this.store.workspace(s.id);
@@ -448,8 +469,8 @@ export class ResearchService {
     if (s.messages.length === 0 && s.title === '新研究')
       s.title = fallbackProjectName(text) || attachments[0]?.name || '新研究';
     s.messages.push(m);
-    if (firstMessage && s.mode === 'pi') await this.presentation.enable(s).catch(() => {});
-    this.presentation.resume(s);
+    if (s.researchEnabled && firstMessage && s.mode === 'pi') await this.presentation.enable(s).catch(() => {});
+    if (s.researchEnabled) this.presentation.resume(s);
     s.status = 'running';
     delete s.error;
     if (s.mode === 'pi') delete s.notice;
@@ -482,12 +503,12 @@ export class ResearchService {
       timestamp: Date.now(),
       status: 'running',
     };
-    const response = `收到，我们可以从这个方向继续。\n\n**当前是交互演示**，你可以检查消息的流式展示、中途补充、停止与编辑。这里不会调用模型，也不会把示例当作真实科研成果。\n\n新建研究后，格悟会通过 Pi 读取实际工具与研究产物，再将结果同步到右侧工作空间。`;
+    const response = !s.researchEnabled ? '已收到你的消息。这是普通对话演示，不会运行科研流程。' : `收到，我们可以从这个方向继续。\n\n**当前是交互演示**，你可以检查消息的流式展示、中途补充、停止与编辑。这里不会调用模型，也不会把示例当作真实科研成果。\n\n新建研究后，格悟会通过 Pi 读取实际工具与研究产物，再将结果同步到右侧工作空间。`;
     let i = 0;
     const tick = () => {
       if (controller.signal.aborted) return;
       if (i === 0) {
-        completeDemoTools(s);
+        if (s.researchEnabled) completeDemoTools(s);
         s.messages.push(message);
       }
       message.text += response.slice(i, i + 3);
@@ -505,7 +526,7 @@ export class ResearchService {
     setTimeout(tick, 650);
   }
   async stop(s: StoredSession) {
-    await this.presentation.suspend(s, false, '用户已停止研究');
+    if (s.researchEnabled) await this.presentation.suspend(s, false, '用户已停止研究');
     if (s.mode === 'demo') {
       this.demoRuns.get(s.id)?.abort();
       this.demoRuns.delete(s.id);
@@ -519,7 +540,7 @@ export class ResearchService {
     const index = s.messages.findIndex((m) => m.id === messageId && m.role === 'user');
     if (index < 0) throw Object.assign(new Error('消息不存在'), { status: 404 });
     await this.stop(s);
-    await this.presentation.suspend(s, true).catch(() => {});
+    if (s.researchEnabled) await this.presentation.suspend(s, true).catch(() => {});
     if (s.mode === 'pi') {
       const manager = await this.bridge.rewind(s, s.messages[index]);
       if (manager) await this.bridge.replaceManager(s, manager);
@@ -541,9 +562,16 @@ export class ResearchService {
     if (!tool) throw Object.assign(new Error('步骤不存在'), { status: 404 });
     if (tool.role !== 'tool')
       throw Object.assign(new Error('此消息不是可重试的工具步骤'), { status: 400 });
+    // An old research card can outlive the mode switch. Reject unavailable tools
+    // before stopping a plain turn or truncating/rewinding its conversation.
+    if (!s.researchEnabled && s.mode === 'pi') {
+      const { session } = await this.bridge.ensure(s);
+      if (!session.getActiveToolNames().includes(tool.name || ''))
+        throw Object.assign(new Error('此工具在普通对话中不可用，未重试；请先开启科研流程。'), { status: 409 });
+    }
     if (tool.retryStatus === 'running') return;
     await this.stop(s);
-    await this.presentation.suspend(s, true).catch(() => {});
+    if (s.researchEnabled) await this.presentation.suspend(s, true).catch(() => {});
     const latest = s.messages.findLast(message => message.retryOf === tool.id);
     if (latest) Object.assign(tool, { text: latest.text, args: latest.args, links: latest.links, status: latest.status });
     // Retrying starts a new visible continuation at this step.
@@ -565,7 +593,7 @@ export class ResearchService {
     }
     try {
       await this.bridge.retryTool(s, tool, latest?.id || tool.id, instructions);
-      this.presentation.resume(s);
+      if (s.researchEnabled) this.presentation.resume(s);
     } catch (error) {
       tool.retryStatus = 'failed';
       delete tool.retryProgress;

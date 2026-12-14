@@ -115,7 +115,7 @@ export default function App() {
   const [loggedOut, setLoggedOut] = useState(false);
   const [error, setError] = useState('');
   const [sidebar, setSidebar] = useState(() => window.innerWidth > 860);
-  const [showFlow, setShowFlow] = useState(false);
+  const [flowOpen, setShowFlow] = useState(false);
   const [showArtifacts, setShowArtifacts] = useState(false);
   const [showGlobalSettings, setShowGlobalSettings] = useState(false);
   const [globalSettingsTab, setGlobalSettingsTab] = useState<'profile' | 'general' | 'apikey'>(
@@ -160,18 +160,22 @@ export default function App() {
   active.current = activeId;
   const version = useRef(-1);
   // Auto-collapse inspector when session is empty (blank page), expand when it has content
+  const researchEnabled = session?.id === activeId && !!session?.researchEnabled;
+  const showFlow = researchEnabled && flowOpen;
   const isEmptySession = session?.messages.length === 0;
   const hasPreviewTabs = previewTabs.length > 0 && inspectorView === 'preview';
   const hasArtifacts = (session?.artifacts?.length ?? 0) > 0;
   useEffect(() => {
-    if (isEmptySession && !hasPreviewTabs && !hasArtifacts) {
+    if (!researchEnabled) {
+      setShowFlow(false);
+    } else if (isEmptySession && !hasPreviewTabs && !hasArtifacts) {
       setShowFlow(false);
       setShowArtifacts(false);
     } else if (window.innerWidth > 700) {
       setShowFlow(true);
       setShowArtifacts(false);
     }
-  }, [activeId, isEmptySession]);
+  }, [activeId, isEmptySession, researchEnabled]);
   // Resizable panel widths
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
   useEffect(() => {
@@ -673,7 +677,7 @@ export default function App() {
         <div className="topbar-actions">
           {session && (session.messages.length > 0 || hasArtifacts || hasPreviewTabs) && (
             <>
-              <button
+              {researchEnabled && <button
                 className={`toolbar-button${showFlow ? ' active' : ''}`}
                 aria-pressed={showFlow}
                 onClick={() => {
@@ -683,7 +687,7 @@ export default function App() {
               >
                 <GitBranch size={16} />
                 <span>研究节点</span>
-              </button>
+              </button>}
               <button
                 className={`toolbar-button${showArtifacts ? ' active' : ''}`}
                 aria-pressed={showArtifacts}
@@ -695,7 +699,7 @@ export default function App() {
                 <FileBox size={16} />
                 <span>研究产物</span>
               </button>
-              {session.mode === 'pi' && <ResearchControls session={session} />}
+              {researchEnabled && session.mode === 'pi' && <ResearchControls session={session} />}
             </>
           )}
           <button
@@ -716,13 +720,14 @@ export default function App() {
           session={session}
           messageJump={messageJump?.sessionId === session.id ? messageJump : undefined}
           connected={connected && !creating}
+          onResearchChange={(enabled) => act(() => api.setResearchEnabled(session.id, enabled))}
           onSend={(text, files, quote, quotes) =>
-            act(() => api.send(session.id, text, files, quote, quotes))
+            act(() => api.send(session.id, text, files, quote, quotes, session.researchEnabled))
           }
           onStop={() => act(() => api.stop(session.id))}
           onUpload={(files) => api.upload(session.id, files)}
-          onEdit={(id, text) => act(() => api.edit(session.id, id, text))}
-          onRetry={(id) => act(() => api.retry(session.id, id)).catch(() => {})}
+          onEdit={(id, text) => act(() => api.edit(session.id, id, text, session.researchEnabled))}
+          onRetry={(id) => act(() => api.retry(session.id, id, session.researchEnabled)).catch(() => {})}
           onAnswer={(id, value) => api.answer(session.id, id, value).then(() => {})}
           onPreviewFile={openPreviewFile}
           resolveToolFile={resolveToolFile}

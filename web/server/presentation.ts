@@ -343,7 +343,7 @@ export class PresentationManager {
   async visible(s: StoredSession, visible: boolean, viewer = 'default') {
     if (!this.store.sessions.has(s.id) || this.closed) return;
     const e = this.entry(s.id);
-    if (visible) e.viewers.add(viewer);
+    if (visible && s.researchEnabled) e.viewers.add(viewer);
     else e.viewers.delete(viewer);
     e.visible = e.viewers.size > 0;
     if (!e.visible) {
@@ -364,7 +364,7 @@ export class PresentationManager {
     );
   }
   async setEnabled(s: StoredSession, enabled: boolean) {
-    if (s.mode !== 'pi' || s.phase !== 'started') return;
+    if (!s.researchEnabled || s.mode !== 'pi' || s.phase !== 'started') return;
     const e = this.entry(s.id);
     await this.state(s);
     if (!enabled) {
@@ -387,6 +387,7 @@ export class PresentationManager {
       control?.state === 'paused' &&
       (!control.reason || /^(User pause|Session shutdown)$/.test(control.reason));
     return (
+      !s.researchEnabled ||
       s.mode !== 'pi' ||
       s.phase !== 'started' ||
       s.status === 'stopping' ||
@@ -539,6 +540,7 @@ export class PresentationManager {
     );
   }
   async observe(s: StoredSession) {
+    if (!s.researchEnabled) return;
     const e = this.entries.get(s.id);
     if (!e) return;
     const config = await readConfig(this.root, this.store.workspace(s.id), 'research-modules');

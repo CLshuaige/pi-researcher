@@ -314,6 +314,17 @@ export async function createApp(root: string, dataDir: string) {
     await service.exclusive(s.id, () => service.command(s, req.body.command));
     res.json(service.store.public(s));
   });
+  function checkResearchMode(expected: unknown, actual: boolean) {
+    if (expected !== undefined && expected !== actual)
+      throw Object.assign(new Error('科研流程开关已在其他窗口更改，请确认后重新发送'), { status: 409 });
+  }
+  app.post(`${API_PREFIX}/sessions/:id/research-mode`, async (req, res) => {
+    const s = session(req);
+    const enabled = req.body.enabled;
+    if (typeof enabled !== 'boolean') return res.status(400).json({ error: '科研流程开关必须是布尔值' });
+    await service.exclusive(s.id, () => service.setResearchEnabled(s, enabled));
+    res.json(service.store.public(s));
+  });
   app.post(`${API_PREFIX}/sessions/:id/messages`, async (req, res) => {
     const s = session(req);
     const text = textOf(req.body);
@@ -322,6 +333,7 @@ export async function createApp(root: string, dataDir: string) {
       return res.status(400).json({ error: '缺少有效的消息请求编号' });
     await service.exclusive(s.id, async () => {
       if (s.messages.some((m) => m.role === 'user' && m.requestId === requestId)) return;
+      checkResearchMode(req.body.researchEnabled, s.researchEnabled);
       const files = await checkedAttachments(s.id, req.body.attachments);
       if (!text && !files.length)
         throw Object.assign(new Error('请输入消息或添加附件'), { status: 400 });
@@ -340,7 +352,10 @@ export async function createApp(root: string, dataDir: string) {
     const s = session(req);
     const text = textOf(req.body);
     if (!text) return res.status(400).json({ error: '消息不能为空' });
-    await service.exclusive(s.id, () => service.edit(s, String(req.params.messageId), text));
+    await service.exclusive(s.id, async () => {
+      checkResearchMode(req.body?.researchEnabled, s.researchEnabled);
+      return service.edit(s, String(req.params.messageId), text);
+    });
     res.status(202).json(service.store.public(s));
   });
   app.post(`${API_PREFIX}/sessions/:id/tools/:toolId/retry`, async (req, res) => {
@@ -351,7 +366,10 @@ export async function createApp(root: string, dataDir: string) {
       (typeof instructions !== 'string' || instructions.length > 12000)
     )
       throw Object.assign(new Error('重试补充说明必须为不超过 12000 字符的文本'), { status: 400 });
-    await service.exclusive(s.id, () => service.retry(s, String(req.params.toolId), instructions));
+    await service.exclusive(s.id, async () => {
+      checkResearchMode(req.body?.researchEnabled, s.researchEnabled);
+      return service.retry(s, String(req.params.toolId), instructions);
+    });
     res.status(202).json(service.store.public(s));
   });
   app.post(`${API_PREFIX}/sessions/:id/questions/:questionId`, (req, res) => {
@@ -366,7 +384,7 @@ export async function createApp(root: string, dataDir: string) {
     const model = String(req.body.model || '');
     if (!model) return res.status(400).json({ error: '模型不能为空' });
     try {
-      await service.setModel(s, model);
+      await service.exclusive(s.id, () => service.setModel(s, model));
       res.json(service.store.public(s));
     } catch (error) {
       res.status(400).json({ error: (error as Error).message });

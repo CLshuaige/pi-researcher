@@ -46,12 +46,14 @@ export class SessionStore {
           readFileSync(join(dataDir, 'sessions', name), 'utf8'),
         ) as StoredSession;
         if (!/^[a-zA-Z0-9-]+$/.test(session.id)) continue;
+        session.researchEnabled ??= true; // Existing conversations retain the original workflow.
+        if (!session.researchEnabled) delete session.resumeOnRestart;
         if (session.status === 'running' || session.status === 'waiting' || session.status === 'stopping') {
-          if (session.status !== 'stopping' &&
+          if (session.researchEnabled && session.status !== 'stopping' &&
               !['paused', 'stopped', 'completed'].includes(session.workflow.control?.state || ''))
             session.resumeOnRestart = true;
           session.status = 'interrupted';
-          session.notice = '上次运行已中断，可以发送消息继续研究。';
+          session.notice = '上次运行已中断，可以发送消息继续。';
           for (const m of session.messages) {
             if (m.status === 'running') m.status = 'cancelled';
             if (m.thinkingStatus === 'running') m.thinkingStatus = 'cancelled';
@@ -115,6 +117,7 @@ export class SessionStore {
     const session: StoredSession = {
       id,
       userId: owner?.userId || '',
+      researchEnabled: true,
       phase: mode === 'demo' ? 'started' : 'draft',
       title: '新研究',
       createdAt: now,

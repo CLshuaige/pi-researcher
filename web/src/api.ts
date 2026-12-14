@@ -58,14 +58,17 @@ export const api = {
   sessions: () => request<SessionSummary[]>('/sessions'),
   session: (id: string) => request<ResearchSession>(`/sessions/${id}`),
   create: () => post<ResearchSession>('/sessions'),
+  setResearchEnabled: (id: string, enabled: boolean) =>
+    post<ResearchSession>(`/sessions/${id}/research-mode`, { enabled }),
   send: async (
     id: string,
     text: string,
     attachments: Attachment[],
     quote?: MessageQuote,
     quotes?: MessageQuote[],
+    researchEnabled?: boolean,
   ) => {
-    const payload = JSON.stringify({ text, attachments, quote, quotes });
+    const payload = JSON.stringify({ text, attachments, quote, quotes, researchEnabled });
     const key = `gewu-pending-message-${id}`;
     let pending: { payload: string; requestId: string } | undefined;
     try {
@@ -80,6 +83,7 @@ export const api = {
       attachments,
       quote,
       quotes,
+      researchEnabled,
       requestId,
     });
     try {
@@ -90,10 +94,10 @@ export const api = {
   command: (id: string, command: string) =>
     post<ResearchSession>(`/sessions/${id}/commands`, { command }),
   stop: (id: string) => post<ResearchSession>(`/sessions/${id}/stop`),
-  edit: (id: string, messageId: string, text: string) =>
-    post<ResearchSession>(`/sessions/${id}/messages/${messageId}/edit`, { text }),
-  retry: (id: string, toolId: string) =>
-    post<ResearchSession>(`/sessions/${id}/tools/${toolId}/retry`),
+  edit: (id: string, messageId: string, text: string, researchEnabled?: boolean) =>
+    post<ResearchSession>(`/sessions/${id}/messages/${messageId}/edit`, { text, researchEnabled }),
+  retry: (id: string, toolId: string, researchEnabled?: boolean) =>
+    post<ResearchSession>(`/sessions/${id}/tools/${toolId}/retry`, { researchEnabled }),
   answer: (id: string, questionId: string, value: string) =>
     post(`/sessions/${id}/questions/${questionId}`, { value }),
   rename: (id: string, title: string) =>

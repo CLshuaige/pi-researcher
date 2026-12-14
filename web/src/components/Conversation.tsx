@@ -208,6 +208,7 @@ export function Conversation({
   messageJump,
   connected,
   onSend,
+  onResearchChange,
   onStop,
   onUpload,
   onEdit,
@@ -226,6 +227,7 @@ export function Conversation({
     quote?: MessageQuote,
     quotes?: MessageQuote[],
   ) => Promise<void>;
+  onResearchChange: (enabled: boolean) => Promise<void>;
   onStop: () => Promise<void>;
   onUpload: (files: File[]) => Promise<Attachment[]>;
   onEdit: (id: string, text: string) => Promise<void>;
@@ -273,8 +275,8 @@ export function Conversation({
     }
   }, []);
   useEffect(() => {
-    if (empty) void loadExamples();
-  }, [empty, s.id, loadExamples]);
+    if (empty && s.researchEnabled) void loadExamples();
+  }, [empty, s.id, s.researchEnabled, loadExamples]);
 
   const [quote, setQuote] = useState<MessageQuote>();
   const [quotes, setQuotes] = useState<MessageQuote[]>([]);
@@ -312,7 +314,7 @@ export function Conversation({
   };
   const composer = (
     <div ref={composerArea} className="conversation-composer">
-      {(checklistState || s.question) && (
+      {s.researchEnabled && (checklistState || s.question) && (
         <ChecklistDock
           key={s.id}
           sessionId={s.id}
@@ -328,6 +330,8 @@ export function Conversation({
       )}
       <Composer
         sessionId={s.id}
+        researchEnabled={s.researchEnabled}
+        onResearchChange={onResearchChange}
         draft={s.phase === 'draft'}
         initialFiles={s.draftAttachments}
         key={s.id}
@@ -371,7 +375,7 @@ export function Conversation({
         <div className="empty-layout">
           <div className="empty-state">
             <h2 className="empty-title">
-              一起<span className="title-accent">研究</span>些什么？
+              一起<span className="title-accent">{s.researchEnabled ? '研究' : '聊'}</span>些什么？
               <svg className="title-underline" viewBox="0 0 80 10" aria-hidden="true">
                 <path
                   d="M2 6 Q 20 2, 40 5 T 78 3"
@@ -385,6 +389,7 @@ export function Conversation({
             </h2>
           </div>
           {composer}
+          {s.researchEnabled && <>
           <div className="benchmark-entry">
             <button
               type="button"
@@ -472,10 +477,11 @@ export function Conversation({
               </div>
             </SettingsDialog>
           )}
+          </>}
           <div className="empty-hero" aria-hidden="true">
             <img src={heroBg} alt="" />
           </div>
-          <SkillBox />
+          {s.researchEnabled && <SkillBox />}
         </div>
       ) : (
         <>
@@ -613,7 +619,7 @@ export function Conversation({
                     </article>
                   ) : null;
                 })}
-                {isResearchRunning(s) && !s.question && (
+                {s.researchEnabled && isResearchRunning(s) && !s.question && (
                   <div
                     className="agent-pending"
                     role="status"
@@ -623,7 +629,7 @@ export function Conversation({
                     {composerStatus === 'waiting' && <span>后台任务进行中，完成后继续研究</span>}
                   </div>
                 )}
-                {s.status === 'idle' && s.workflow.control?.state === 'paused' && (
+                {s.researchEnabled && s.status === 'idle' && s.workflow.control?.state === 'paused' && (
                   <div className="research-paused-note" role="status">
                     <strong>研究已暂停</strong>
                     <span>{s.workflow.control.reason || s.notice || '可补充要求后继续。'}</span>

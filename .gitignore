@@ -20,3 +20,10 @@ __pycache__/
 **/tests/
 
 ResearchClawBench
+# Track the Web workflow switch regressions; other local test fixtures stay ignored.
+!/web/tests/
+/web/tests/*
+!/web/tests/research-mode.test.ts
+!/web/tests/research-mode.spec.ts
+!/web/tests/research-mode.fixture.ts
+!/web/tests/research-mode-integration.spec.ts

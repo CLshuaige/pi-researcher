@@ -190,6 +190,12 @@
     color var(--motion-fast),
     background var(--motion-fast);
 }
+.mode-toggle.research-switch {
+  width: auto;
+  padding: 0 10px;
+  border-radius: 18px;
+  font-size: 13px;
+}
 .mode-toggle:hover {
   color: var(--ink);
   background: var(--hover);
