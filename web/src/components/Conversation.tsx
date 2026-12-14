@@ -208,6 +208,7 @@ export function Conversation({
   messageJump,
   connected,
   onSend,
+  onCommand,
   onResearchChange,
   onStop,
   onUpload,
@@ -227,6 +228,7 @@ export function Conversation({
     quote?: MessageQuote,
     quotes?: MessageQuote[],
   ) => Promise<void>;
+  onCommand: (command: string) => Promise<void>;
   onResearchChange: (enabled: boolean) => Promise<void>;
   onStop: () => Promise<void>;
   onUpload: (files: File[]) => Promise<Attachment[]>;
@@ -357,6 +359,10 @@ export function Conversation({
           }
         }}
         onStop={onStop}
+        onCommand={async (command) => {
+          await onCommand(command);
+          void scrollToBottom();
+        }}
         onUpload={onUpload}
         reportError={reportError}
         onPreviewFile={onPreviewFile}

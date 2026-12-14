@@ -93,6 +93,8 @@ export const api = {
   },
   command: (id: string, command: string) =>
     post<ResearchSession>(`/sessions/${id}/commands`, { command }),
+  slash: (id: string, command: string) =>
+    post<ResearchSession>(`/sessions/${id}/slash`, { command }),
   stop: (id: string) => post<ResearchSession>(`/sessions/${id}/stop`),
   edit: (id: string, messageId: string, text: string, researchEnabled?: boolean) =>
     post<ResearchSession>(`/sessions/${id}/messages/${messageId}/edit`, { text, researchEnabled }),

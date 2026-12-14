@@ -27,7 +27,9 @@
   },
   "pi": {
     "extensions": [
-      "./extensions/researcher/index.ts"
+      "./extensions/researcher/index.ts",
+      "./extensions/fds/index.ts",
+      "./extensions/catalog/index.ts"
     ],
     "skills": [
       "./skills"

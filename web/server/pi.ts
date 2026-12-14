@@ -180,7 +180,11 @@ export class PiBridge {
       }
     }
     await (await import('./config.ts')).syncRuntimeConfig(this.root, cwd);
-    const extensionPaths = [join(this.root, 'package/extensions/researcher/index.ts')];
+    const extensionPaths = [
+      join(this.root, 'package/extensions/researcher/index.ts'),
+      join(this.root, 'package/extensions/fds/index.ts'),
+      join(this.root, 'package/extensions/catalog/index.ts'),
+    ];
     const optional = [
       '.pi/npm/node_modules/pi-web-access/dist/index.js',
       '.pi/npm/node_modules/@duskmoon/pi-academic-search/src/index.ts',
@@ -654,6 +658,12 @@ export class PiBridge {
         cursor++;
       }
     }
+  }
+  /** Run a registered pi slash command (for example `/tools` or `/engine status`). */
+  async slash(s: StoredSession, text: string) {
+    const live = await this.ensure(s);
+    await live.session.prompt(text);
+    await this.refresh(s);
   }
   async command(s: StoredSession, command: string, background = false) {
     const live = await this.ensure(s);

@@ -319,3 +319,53 @@
     max-width: 120px;
   }
 }
+
+/* Slash command menu above the composer */
+.composer-container {
+  position: relative;
+}
+.composer-command-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 12px 32px #0f172a1f;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.composer-command-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.composer-command-item.active,
+.composer-command-item:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.composer-command-usage {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.composer-command-hint {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -30,6 +30,7 @@ import {
   hasWorkspaceOverride,
   type ConfigKey,
 } from './config.ts';
+import { parseTags, queryTools, readToolCatalog } from './tool-catalog.ts';
 
 const defaultResearchModel = 'blsc/Kimi-K3.1-Pro';
 
@@ -119,6 +120,24 @@ export async function createApp(root: string, dataDir: string) {
       await readFile(join(root, 'package/config/research-examples.json'), 'utf8'),
     );
     res.set('Cache-Control', 'no-store').json(examples);
+  });
+  // 工具目录：只读展示（中文名称/简介/标签），支持关键词模糊搜索、标签与分类筛选、分页。
+  app.get(`${API_PREFIX}/tools`, async (req, res) => {
+    try {
+      const catalog = await readToolCatalog(root);
+      res.set('Cache-Control', 'no-store').json(
+        queryTools(catalog.tools, {
+          q: typeof req.query.q === 'string' ? req.query.q : '',
+          tags: parseTags(req.query.tag),
+          category: typeof req.query.category === 'string' ? req.query.category : undefined,
+          page: req.query.page,
+          pageSize: req.query.pageSize,
+          root,
+        }),
+      );
+    } catch (error) {
+      res.status(500).json({ error: readableError(error) });
+    }
   });
   app.get(`${API_PREFIX}/settings/user`, async (req, res) =>
     res.json(await readUserSettings(root, dataDir, owner(req)?.userId)),
@@ -312,6 +331,14 @@ export async function createApp(root: string, dataDir: string) {
     if (typeof req.body.command !== 'string' || req.body.command.length > 12000)
       return res.status(400).json({ error: '研究命令格式无效' });
     await service.exclusive(s.id, () => service.command(s, req.body.command));
+    res.json(service.store.public(s));
+  });
+  // 通用斜杠命令（/tools、/engine、/research …），由 pi 的命令处理器执行。
+  app.post(`${API_PREFIX}/sessions/:id/slash`, async (req, res) => {
+    const s = session(req);
+    if (typeof req.body.command !== 'string')
+      return res.status(400).json({ error: '命令格式无效' });
+    await service.exclusive(s.id, () => service.slash(s, req.body.command));
     res.json(service.store.public(s));
   });
   function checkResearchMode(expected: unknown, actual: boolean) {

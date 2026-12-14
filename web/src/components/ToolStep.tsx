@@ -92,6 +92,7 @@ export function toolTitle(m: Pick<ChatMessage, 'name' | 'args'>) {
     research_delegate: '研究子任务',
     research_workspace: '研究工作空间',
     engine_start: '实验执行',
+    fds_simulate: '火灾仿真',
     read: '读取文件',
     write: '写入文件',
     edit: '编辑文件',

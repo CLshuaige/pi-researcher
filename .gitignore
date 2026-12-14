@@ -27,3 +27,9 @@ ResearchClawBench
 !/web/tests/research-mode.spec.ts
 !/web/tests/research-mode.fixture.ts
 !/web/tests/research-mode-integration.spec.ts
+!/web/tests/tool-catalog.test.ts
+
+# Track the FDS tool contract (Windows/Linux parity); other package fixtures stay ignored.
+!/package/tests/
+/package/tests/*
+!/package/tests/fds.test.ts

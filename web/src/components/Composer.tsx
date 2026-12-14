@@ -5,6 +5,14 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Pause, Square, Plus, X, LoaderCircle, Quote, Shield, ShieldCheck } from 'lucide-react';
 import type { Attachment, MessageQuote, RunStatus } from '../../shared/types';
 
+/** Slash commands offered by the composer. Hints stay short; usage shows the expected arguments. */
+const COMMANDS = [
+  { name: 'research', usage: '/research <研究问题>', hint: '开始或继续研究流程' },
+  { name: 'researcher', usage: '/researcher <研究问题>', hint: 'research 的别名' },
+  { name: 'engine', usage: '/engine <项目路径>', hint: '按 method.md 执行实验' },
+  { name: 'tools', usage: '/tools [关键词]', hint: '查看当前可用工具' },
+];
+
 export function Composer({
   sessionId,
   researchEnabled,
@@ -21,6 +29,7 @@ export function Composer({
   onRemoveQuotes,
   onRemoveQuoteAt,
   onSend,
+  onCommand,
   onStop,
   onUpload,
   reportError,
@@ -46,6 +55,8 @@ export function Composer({
     quote?: MessageQuote,
     quotes?: MessageQuote[],
   ) => Promise<void>;
+  /** Sends a slash command (for example `/tools`) instead of a chat message. */
+  onCommand?: (command: string) => Promise<void>;
   onStop: () => Promise<void>;
   onUpload: (files: File[]) => Promise<Attachment[]>;
   reportError: (message: string) => void;
@@ -63,6 +74,8 @@ export function Composer({
   });
   const [text, setText] = useState(savedDraft.text);
   const [files, setFiles] = useState<Attachment[]>(savedDraft.files);
+  const [commandIndex, setCommandIndex] = useState(0);
+  const [commandDismissed, setCommandDismissed] = useState(false);
   useEffect(() => {
     if (!draft) {
       try {
@@ -171,6 +184,21 @@ export function Composer({
   const hasAttachments = files.length > 0;
   const hasQuote = !!quote;
   const hasQuotes = (quotes?.length ?? 0) > 0;
+  // The menu opens only while the first token is still being typed: "/" then letters,
+  // no space yet. Once arguments follow, Enter sends as usual.
+  const commandQuery =
+    text.startsWith('/') && !text.includes('\n') && !/\s/.test(text) ? text.slice(1).toLowerCase() : null;
+  const commandMatches =
+    commandQuery === null ? [] : COMMANDS.filter((item) => item.name.startsWith(commandQuery));
+  const commandOpen = commandQuery !== null && !commandDismissed && commandMatches.length > 0;
+  const activeCommand = Math.min(commandIndex, Math.max(0, commandMatches.length - 1));
+
+  function applyCommand(command: (typeof COMMANDS)[number]) {
+    setText(`/${command.name} `);
+    setCommandDismissed(true);
+    setCommandIndex(0);
+    input.current?.focus();
+  }
 
   useEffect(() => {
     if (suggestion) {
@@ -183,9 +211,16 @@ export function Composer({
     submitting.current = true;
     setBusy(true);
     try {
+      const trimmed = text.trim();
+      const isCommand =
+        trimmed.startsWith('/') && trimmed.length > 1 && !files.length && !hasQuote && !hasQuotes;
       if (stopMode) await onStop();
-      else if (hasInput) {
-        await onSend(text.trim(), files, quote, quotes);
+      else if (isCommand && onCommand) {
+        await onCommand(trimmed);
+        setText('');
+        setCommandDismissed(false);
+      } else if (hasInput) {
+        await onSend(trimmed, files, quote, quotes);
         setText('');
         setFiles([]);
         onRemoveQuote();
@@ -305,13 +340,38 @@ export function Composer({
 
         {/* Main composer container */}
         <div className={`composer-container${isMultiline ? ' multiline' : ''}`}>
+          {commandOpen && (
+            <div className="composer-command-menu" role="listbox" aria-label="命令">
+              {commandMatches.map((command, index) => (
+                <button
+                  key={command.name}
+                  type="button"
+                  role="option"
+                  aria-selected={index === activeCommand}
+                  className={`composer-command-item${index === activeCommand ? ' active' : ''}`}
+                  onMouseEnter={() => setCommandIndex(index)}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    applyCommand(command);
+                  }}
+                >
+                  <span className="composer-command-usage">{command.usage}</span>
+                  <span className="composer-command-hint">{command.hint}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <div className="composer-editor-wrapper">
             <textarea
               ref={input}
               className="composer-input"
               value={text}
               rows={1}
-              onChange={(event) => setText(event.target.value)}
+              onChange={(event) => {
+                setText(event.target.value);
+                setCommandDismissed(false);
+                setCommandIndex(0);
+              }}
               placeholder={
                 !researchEnabled
                   ? '输入消息'
@@ -330,6 +390,30 @@ export function Composer({
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229)
                   return;
+                if (commandOpen) {
+                  if (event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    setCommandIndex((index) => (index + 1) % commandMatches.length);
+                    return;
+                  }
+                  if (event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    setCommandIndex(
+                      (index) => (index - 1 + commandMatches.length) % commandMatches.length,
+                    );
+                    return;
+                  }
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    setCommandDismissed(true);
+                    return;
+                  }
+                  if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
+                    event.preventDefault();
+                    applyCommand(commandMatches[activeCommand]);
+                    return;
+                  }
+                }
                 if (event.key === 'Enter' && !event.shiftKey) {
                   event.preventDefault();
                   if (hasInput) void submit();

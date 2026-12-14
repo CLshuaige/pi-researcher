@@ -389,6 +389,24 @@ export class ResearchService {
     this.store.save(s);
     if (enabled && s.phase === 'started' && s.mode === 'pi') await this.presentation.enable(s).catch(() => {});
   }
+  /** Run a pi slash command from the composer (for example `/tools`). */
+  async slash(s: StoredSession, command: string) {
+    const text = command.trim();
+    const match = text.match(/^\/([a-z][\w-]*)(?:\s+([\s\S]*))?$/i);
+    if (!match) throw Object.assign(new Error('命令格式无效，需以 / 开头'), { status: 400 });
+    if (text.length > 12000) throw Object.assign(new Error('命令过长'), { status: 400 });
+    if (/^(?:research|researcher)$/i.test(match[1]) && !s.researchEnabled)
+      throw Object.assign(new Error('科研流程已关闭'), { status: 409 });
+    if (s.phase === 'draft')
+      throw Object.assign(new Error('请先发送一条消息，再执行命令'), { status: 409 });
+    if (s.mode === 'demo') {
+      s.notice = '交互演示不执行真实命令。';
+      this.changed(s);
+      return;
+    }
+    await this.bridge.slash(s, text);
+    this.store.save(s);
+  }
   async command(s: StoredSession, command: string) {
     if (!s.researchEnabled) throw Object.assign(new Error('科研流程已关闭'), { status: 409 });
     const normalized = command.trim().replace(/^\/(?:researcher|research)(?=\s|$)\s*/i, '');

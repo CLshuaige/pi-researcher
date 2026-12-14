@@ -724,6 +724,7 @@ export default function App() {
           onSend={(text, files, quote, quotes) =>
             act(() => api.send(session.id, text, files, quote, quotes, session.researchEnabled))
           }
+          onCommand={(command) => act(() => api.slash(session.id, command))}
           onStop={() => act(() => api.stop(session.id))}
           onUpload={(files) => api.upload(session.id, files)}
           onEdit={(id, text) => act(() => api.edit(session.id, id, text, session.researchEnabled))}
