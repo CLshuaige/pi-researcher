@@ -1,0 +1,6 @@
+{
+  "env": "bio",
+  "requirements": "requirements.txt",
+  "modules": ["Bio"],
+  "python": ">=3.8"
+}

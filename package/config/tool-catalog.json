@@ -198,6 +198,56 @@
       "availability": { "kind": "tool-env", "env": "docs" }
     },
     {
+      "id": "bio_sequence_stats",
+      "name": "DNA 序列统计",
+      "summary": "统计 DNA 序列的碱基组成、GC/AT 含量与简并碱基数量，忽略空白并支持 IUPAC 符号。",
+      "tags": ["生物", "DNA", "序列", "GC含量"],
+      "category": "生物信息",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "tool-env", "env": "bio" }
+    },
+    {
+      "id": "bio_motif_search",
+      "name": "DNA 基序查找",
+      "summary": "在 DNA 序列中查找指定基序的所有出现位置，支持重叠匹配，返回 0 起始与 1 起始位置。",
+      "tags": ["生物", "DNA", "基序", "序列检索"],
+      "category": "生物信息",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "tool-env", "env": "bio" }
+    },
+    {
+      "id": "bio_reverse_complement",
+      "name": "DNA 反向互补",
+      "summary": "计算 DNA 序列的反向互补序列，支持 IUPAC 简并碱基符号，不区分大小写。",
+      "tags": ["生物", "DNA", "序列", "反向互补"],
+      "category": "生物信息",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "tool-env", "env": "bio" }
+    },
+    {
+      "id": "bio_translate",
+      "name": "DNA 翻译蛋白质",
+      "summary": "按 NCBI 遗传密码表（默认标准密码表 1）把 DNA 序列翻译为氨基酸序列。",
+      "tags": ["生物", "DNA", "蛋白质", "翻译"],
+      "category": "生物信息",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "tool-env", "env": "bio" }
+    },
+    {
+      "id": "bio_protein_molecular_weight",
+      "name": "蛋白质分子量",
+      "summary": "根据 20 种标准氨基酸组成的蛋白质序列计算平均分子量（单位 Da）。",
+      "tags": ["生物", "蛋白质", "分子量"],
+      "category": "生物信息",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "tool-env", "env": "bio" }
+    },
+    {
       "id": "academic_search",
       "name": "文献检索",
       "summary": "跨 arXiv、Crossref、OpenAlex、PubMed 等来源检索学术文献并去重。",

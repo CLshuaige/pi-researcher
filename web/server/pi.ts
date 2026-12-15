@@ -184,6 +184,7 @@ export class PiBridge {
       join(this.root, 'package/extensions/researcher/index.ts'),
       join(this.root, 'package/extensions/fds/index.ts'),
       join(this.root, 'package/extensions/docs/index.ts'),
+      join(this.root, 'package/extensions/bio/index.ts'),
       join(this.root, 'package/extensions/catalog/index.ts'),
     ];
     const optional = [
@@ -242,7 +243,7 @@ export class PiBridge {
     await mkdir(join(cwd, '.pi'), { recursive: true });
     const agentDir = resolve(process.env.PI_CODING_AGENT_DIR || join(this.root, '.pi/agent'));
     const settingsManager = SettingsManager.create(cwd, agentDir);
-    // Newly added capabilities (fds / docs / catalog) load in both modes so their tools are
+    // Newly added capabilities (fds / docs / bio / catalog) load in both modes so their tools are
     // available whether the research workflow is on or off. Research-only extensions and
     // skills still load only when research is enabled.
     const extensionPaths = s.researchEnabled
@@ -250,6 +251,7 @@ export class PiBridge {
       : [
           join(this.root, 'package/extensions/fds/index.ts'),
           join(this.root, 'package/extensions/docs/index.ts'),
+          join(this.root, 'package/extensions/bio/index.ts'),
           join(this.root, 'package/extensions/catalog/index.ts'),
         ].filter((path) => existsSync(path));
     const loader = new DefaultResourceLoader({

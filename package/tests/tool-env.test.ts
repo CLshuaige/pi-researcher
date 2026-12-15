@@ -47,6 +47,11 @@ test('manifests are discovered from package/extensions/*/manifest.json', (t) => 
   const shipped = findManifestsSync(ROOT).find((item) => item.env === 'docs');
   assert.ok(shipped, 'docs manifest should exist in the repo');
   assert.deepEqual(shipped!.modules, ['pypdf', 'docx', 'openpyxl', 'markdown', 'bs4']);
+
+  const bio = findManifestsSync(ROOT).find((item) => item.env === 'bio');
+  assert.ok(bio, 'bio manifest should exist in the repo');
+  assert.equal(bio!.extension, 'bio');
+  assert.deepEqual(bio!.modules, ['Bio']);
 });
 
 test('status is unavailable before install, available with a matching marker, stale after changes', (t) => {

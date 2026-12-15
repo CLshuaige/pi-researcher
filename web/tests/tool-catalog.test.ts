@@ -131,11 +131,16 @@ test('additions only return capabilities flagged added=true', async () => {
       'tool:xlsx_to_csv',
       'tool:markdown_to_html',
       'tool:html_to_text',
+      'tool:bio_sequence_stats',
+      'tool:bio_motif_search',
+      'tool:bio_reverse_complement',
+      'tool:bio_translate',
+      'tool:bio_protein_molecular_weight',
     ],
   );
-  assert.equal(page.total, 6);
+  assert.equal(page.total, 11);
   assert.equal(page.items[0].name, '火灾仿真');
-  assert.deepEqual(page.kinds, [{ name: 'tool', count: 6 }]);
+  assert.deepEqual(page.kinds, [{ name: 'tool', count: 11 }]);
 });
 
 test('additions mix tools and skills, filter by kind, tag and text, and paginate', () => {
