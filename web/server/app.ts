@@ -31,6 +31,7 @@ import {
   type ConfigKey,
 } from './config.ts';
 import { parseTags, queryTools, readToolCatalog } from './tool-catalog.ts';
+import { presentEntry, readSkillCatalog } from '../../package/extensions/catalog/core.ts';
 
 const defaultResearchModel = 'blsc/Kimi-K3.1-Pro';
 
@@ -135,6 +136,16 @@ export async function createApp(root: string, dataDir: string) {
           root,
         }),
       );
+    } catch (error) {
+      res.status(500).json({ error: readableError(error) });
+    }
+  });
+  // 技能目录：与工具目录同源，供输入框的“能力面板”合并展示。
+  app.get(`${API_PREFIX}/skills`, async (_req, res) => {
+    try {
+      const catalog = await readSkillCatalog(root);
+      const items = catalog.skills.map((skill) => presentEntry(root, skill));
+      res.set('Cache-Control', 'no-store').json({ items, total: items.length });
     } catch (error) {
       res.status(500).json({ error: readableError(error) });
     }

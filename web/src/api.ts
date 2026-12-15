@@ -3,6 +3,26 @@ export interface UserSettings {
   general: { theme: 'light' | 'dark' | 'system' };
   providers: { id: string; name: string; configured: boolean }[];
 }
+/** Tool or skill entry from the catalog endpoints. */
+export interface CatalogEntry {
+  id: string;
+  name: string;
+  summary: string;
+  tags: string[];
+  category?: string;
+  scope?: string;
+  available: boolean;
+  reason?: string;
+}
+export interface CatalogPage {
+  items: CatalogEntry[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pages: number;
+  tags: { name: string; count: number }[];
+  categories: { name: string; count: number }[];
+}
 import type {
   PresentationState,
   ResearchExamples,
@@ -95,6 +115,17 @@ export const api = {
     post<ResearchSession>(`/sessions/${id}/commands`, { command }),
   slash: (id: string, command: string) =>
     post<ResearchSession>(`/sessions/${id}/slash`, { command }),
+  tools: (params: { q?: string; tags?: string[]; category?: string; page?: number; pageSize?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.q) search.set('q', params.q);
+    if (params.category) search.set('category', params.category);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    for (const tag of params.tags ?? []) search.append('tag', tag);
+    const query = search.toString();
+    return request<CatalogPage>(`/tools${query ? `?${query}` : ''}`);
+  },
+  skills: () => request<{ items: CatalogEntry[]; total: number }>('/skills'),
   stop: (id: string) => post<ResearchSession>(`/sessions/${id}/stop`),
   edit: (id: string, messageId: string, text: string, researchEnabled?: boolean) =>
     post<ResearchSession>(`/sessions/${id}/messages/${messageId}/edit`, { text, researchEnabled }),

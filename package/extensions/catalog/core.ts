@@ -193,3 +193,29 @@ export function parseTags(value: unknown): string[] {
     .map((item) => item.trim())
     .filter(Boolean);
 }
+
+export interface SkillCatalog {
+  version: number;
+  description?: string;
+  skills: ToolEntry[];
+}
+
+/** Skills reuse the tool entry shape so one validator and one availability check serve both. */
+export function validateSkillCatalog(value: unknown): SkillCatalog {
+  if (!value || typeof value !== 'object') fail('顶层必须是对象');
+  const catalog = value as SkillCatalog;
+  if (!Array.isArray(catalog.skills) || !catalog.skills.length) fail('skills 必须是非空数组');
+  validateCatalog({ version: catalog.version, tools: catalog.skills });
+  return catalog;
+}
+
+export async function readSkillCatalog(root: string): Promise<SkillCatalog> {
+  const raw = await readFile(join(root, 'package/config/skill-catalog.json'), 'utf8');
+  return validateSkillCatalog(JSON.parse(raw));
+}
+
+/** Strip the availability rule and add the evaluated result. */
+export function presentEntry(root: string, entry: ToolEntry): ToolItem {
+  const { availability: _rule, ...rest } = entry;
+  return { ...rest, ...checkAvailability(root, entry) };
+}

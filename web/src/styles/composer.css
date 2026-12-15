@@ -369,3 +369,29 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.composer-command-section {
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--muted-2, var(--muted));
+  text-transform: uppercase;
+}
+.composer-command-item.unavailable {
+  opacity: 0.72;
+}
+.composer-command-item.unavailable .composer-command-usage {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--red) 55%, transparent);
+}
+.composer-command-state {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  color: var(--red, #b42318);
+  border: 1px solid color-mix(in srgb, var(--red) 35%, transparent);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.composer-command-menu {
+  overscroll-behavior: contain;
+}

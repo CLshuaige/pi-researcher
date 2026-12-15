@@ -6,6 +6,7 @@ import {
   MAX_PAGE_SIZE,
   parseTags,
   queryTools,
+  readSkillCatalog,
   readToolCatalog,
   validateCatalog,
   type ToolEntry,
@@ -41,6 +42,27 @@ test('the shipped catalog is valid and covers the FDS tool', async () => {
     assert.ok(entry.name.trim(), `${entry.id} 缺少中文名称`);
     assert.ok(entry.summary.trim(), `${entry.id} 缺少简介`);
     assert.ok(entry.tags.length, `${entry.id} 缺少标签`);
+  }
+});
+
+test('the shipped skill catalog lists the seven stage skills', async () => {
+  const catalog = await readSkillCatalog(root);
+  assert.deepEqual(
+    catalog.skills.map((skill) => skill.id),
+    [
+      'research-task',
+      'research-literature',
+      'research-hypothesis',
+      'research-method',
+      'research-experiment',
+      'research-report',
+      'research-review',
+    ],
+  );
+  for (const skill of catalog.skills) {
+    assert.ok(skill.name.trim(), `${skill.id} 缺少中文名称`);
+    assert.ok(skill.tags.length, `${skill.id} 缺少标签`);
+    assert.ok(skill.availability?.path?.endsWith(`package/skills/${skill.id}/SKILL.md`));
   }
 });
 

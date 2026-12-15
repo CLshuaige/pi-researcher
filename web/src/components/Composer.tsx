@@ -1,17 +1,96 @@
 import { Button } from './ui/Button';
 import { FileIcon } from './FileIcon';
 import { api } from '../api';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment } from 'react';
 import { Pause, Square, Plus, X, LoaderCircle, Quote, Shield, ShieldCheck } from 'lucide-react';
 import type { Attachment, MessageQuote, RunStatus } from '../../shared/types';
 
-/** Slash commands offered by the composer. Hints stay short; usage shows the expected arguments. */
-const COMMANDS = [
-  { name: 'research', usage: '/research <研究问题>', hint: '开始或继续研究流程' },
-  { name: 'researcher', usage: '/researcher <研究问题>', hint: 'research 的别名' },
-  { name: 'engine', usage: '/engine <项目路径>', hint: '按 method.md 执行实验' },
-  { name: 'tools', usage: '/tools [关键词]', hint: '查看当前可用工具' },
+/** One entry in the composer palette: slash commands, research skills and tools share it. */
+type PaletteKind = 'command' | 'skill' | 'tool';
+interface PaletteEntry {
+  key: string;
+  kind: PaletteKind;
+  label: string;
+  hint: string;
+  /** Text inserted into the composer when picked; absent means the entry is unavailable. */
+  insert?: string;
+  unavailable?: boolean;
+  reason?: string;
+  search: string;
+}
+
+const COMMAND_ENTRIES: PaletteEntry[] = [
+  {
+    key: 'cmd:research',
+    kind: 'command',
+    label: '/research',
+    hint: '开始或继续研究流程',
+    insert: '/research ',
+    search: 'research researcher 研究 流程 开始 继续',
+  },
+  {
+    key: 'cmd:engine',
+    kind: 'command',
+    label: '/engine',
+    hint: '按 method.md 执行实验',
+    insert: '/engine ',
+    search: 'engine 实验 执行',
+  },
+  {
+    key: 'cmd:tools',
+    kind: 'command',
+    label: '/tools',
+    hint: '查看当前可用工具',
+    insert: '/tools ',
+    search: 'tools 工具 目录 列表',
+  },
 ];
+
+const SECTION_TITLES: Record<PaletteKind, string> = {
+  command: '命令',
+  skill: '技能',
+  tool: '工具',
+};
+
+type CatalogEntry = {
+  id: string;
+  name: string;
+  summary: string;
+  tags: string[];
+  scope?: string;
+  available: boolean;
+  reason?: string;
+};
+
+function skillEntry(skill: CatalogEntry): PaletteEntry {
+  return {
+    key: `skill:${skill.id}`,
+    kind: 'skill',
+    label: skill.name,
+    hint: skill.available ? skill.summary : `${skill.summary}（不可用：${skill.reason ?? '未安装'}）`,
+    insert: skill.available ? `请按「${skill.name}」技能开展研究：` : undefined,
+    unavailable: !skill.available,
+    reason: skill.reason,
+    search: `${skill.id} ${skill.name} ${skill.summary} ${skill.tags.join(' ')}`.toLowerCase(),
+  };
+}
+
+function toolEntry(tool: CatalogEntry): PaletteEntry {
+  const scopeNote = tool.scope === 'child' ? '仅研究子任务内可用' : '';
+  const details = [tool.id, ...tool.tags].join(' · ');
+  return {
+    key: `tool:${tool.id}`,
+    kind: 'tool',
+    label: tool.name,
+    hint: tool.available
+      ? `${details}${scopeNote ? ` · ${scopeNote}` : ''}`
+      : `${details} · 不可用：${tool.reason ?? '未安装'}`,
+    insert: tool.available ? `请使用「${tool.name}」(${tool.id}) 完成：` : undefined,
+    unavailable: !tool.available,
+    reason: tool.reason,
+    search: `${tool.id} ${tool.name} ${tool.summary} ${tool.tags.join(' ')}`.toLowerCase(),
+  };
+}
 
 export function Composer({
   sessionId,
@@ -76,6 +155,24 @@ export function Composer({
   const [files, setFiles] = useState<Attachment[]>(savedDraft.files);
   const [commandIndex, setCommandIndex] = useState(0);
   const [commandDismissed, setCommandDismissed] = useState(false);
+  const [catalog, setCatalog] = useState<{ skills: CatalogEntry[]; tools: CatalogEntry[] }>({
+    skills: [],
+    tools: [],
+  });
+  // Loaded once: commands work immediately, skills and tools appear when the catalog answers.
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([api.tools({ pageSize: 100 }), api.skills()])
+      .then(([tools, skills]) => {
+        if (!cancelled) setCatalog({ tools: tools.items, skills: skills.items });
+      })
+      .catch(() => {
+        /* commands alone still work */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   useEffect(() => {
     if (!draft) {
       try {
@@ -186,15 +283,29 @@ export function Composer({
   const hasQuotes = (quotes?.length ?? 0) > 0;
   // The menu opens only while the first token is still being typed: "/" then letters,
   // no space yet. Once arguments follow, Enter sends as usual.
-  const commandQuery =
+  const palette = useMemo<PaletteEntry[]>(
+    () => [
+      ...COMMAND_ENTRIES,
+      ...catalog.skills.map(skillEntry),
+      ...catalog.tools
+        .map(toolEntry)
+        .sort((a, b) => Number(a.unavailable ?? false) - Number(b.unavailable ?? false)),
+    ],
+    [catalog],
+  );
+  const paletteQuery =
     text.startsWith('/') && !text.includes('\n') && !/\s/.test(text) ? text.slice(1).toLowerCase() : null;
-  const commandMatches =
-    commandQuery === null ? [] : COMMANDS.filter((item) => item.name.startsWith(commandQuery));
-  const commandOpen = commandQuery !== null && !commandDismissed && commandMatches.length > 0;
-  const activeCommand = Math.min(commandIndex, Math.max(0, commandMatches.length - 1));
+  const paletteMatches =
+    paletteQuery === null ? [] : palette.filter((entry) => entry.search.includes(paletteQuery));
+  const paletteOpen = paletteQuery !== null && !commandDismissed && paletteMatches.length > 0;
+  const activeEntry = Math.min(commandIndex, Math.max(0, paletteMatches.length - 1));
 
-  function applyCommand(command: (typeof COMMANDS)[number]) {
-    setText(`/${command.name} `);
+  function applyEntry(entry: PaletteEntry) {
+    if (entry.unavailable || !entry.insert) {
+      reportError(`${entry.label} 当前不可用：${entry.reason ?? '未安装或缺少运行时'}`);
+      return;
+    }
+    setText(entry.insert);
     setCommandDismissed(true);
     setCommandIndex(0);
     input.current?.focus();
@@ -340,24 +451,36 @@ export function Composer({
 
         {/* Main composer container */}
         <div className={`composer-container${isMultiline ? ' multiline' : ''}`}>
-          {commandOpen && (
-            <div className="composer-command-menu" role="listbox" aria-label="命令">
-              {commandMatches.map((command, index) => (
-                <button
-                  key={command.name}
-                  type="button"
-                  role="option"
-                  aria-selected={index === activeCommand}
-                  className={`composer-command-item${index === activeCommand ? ' active' : ''}`}
-                  onMouseEnter={() => setCommandIndex(index)}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                    applyCommand(command);
-                  }}
-                >
-                  <span className="composer-command-usage">{command.usage}</span>
-                  <span className="composer-command-hint">{command.hint}</span>
-                </button>
+          {paletteOpen && (
+            <div className="composer-command-menu" role="listbox" aria-label="命令、技能与工具">
+              {paletteMatches.map((entry, index) => (
+                <Fragment key={entry.key}>
+                  {(index === 0 || paletteMatches[index - 1].kind !== entry.kind) && (
+                    <div className="composer-command-section">{SECTION_TITLES[entry.kind]}</div>
+                  )}
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={index === activeEntry}
+                    aria-disabled={entry.unavailable || undefined}
+                    className={`composer-command-item${index === activeEntry ? ' active' : ''}${
+                      entry.unavailable ? ' unavailable' : ''
+                    }`}
+                    onMouseEnter={() => setCommandIndex(index)}
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                      applyEntry(entry);
+                    }}
+                  >
+                    <span className="composer-command-usage">{entry.label}</span>
+                    <span className="composer-command-hint">{entry.hint}</span>
+                    {entry.unavailable && (
+                      <span className="composer-command-state" title={entry.reason}>
+                        不可用
+                      </span>
+                    )}
+                  </button>
+                </Fragment>
               ))}
             </div>
           )}
@@ -390,16 +513,16 @@ export function Composer({
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229)
                   return;
-                if (commandOpen) {
+                if (paletteOpen) {
                   if (event.key === 'ArrowDown') {
                     event.preventDefault();
-                    setCommandIndex((index) => (index + 1) % commandMatches.length);
+                    setCommandIndex((index) => (index + 1) % paletteMatches.length);
                     return;
                   }
                   if (event.key === 'ArrowUp') {
                     event.preventDefault();
                     setCommandIndex(
-                      (index) => (index - 1 + commandMatches.length) % commandMatches.length,
+                      (index) => (index - 1 + paletteMatches.length) % paletteMatches.length,
                     );
                     return;
                   }
@@ -410,7 +533,7 @@ export function Composer({
                   }
                   if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
                     event.preventDefault();
-                    applyCommand(commandMatches[activeCommand]);
+                    applyEntry(paletteMatches[activeEntry]);
                     return;
                   }
                 }
