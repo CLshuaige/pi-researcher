@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "技能目录：面向界面的中文名称、简介与标签。技能本体位于 package/skills 或 package/common-skills，这里只做展示与检索。added=true 表示本分支新增的技能；GET /studioapi/additions 只返回新增内容，GET /studioapi/skills 分页返回新增技能。",
+  "description": "技能目录：面向界面的中文名称、简介与标签。技能本体位于 package/skills 或 package/common-skills，这里只做展示与检索。added=true 表示本分支新增的技能；GET /studioapi/additions 只返回新增内容，GET /studioapi/additions?kind=skill 分页返回新增技能。",
   "skills": [
     {
       "id": "slides",

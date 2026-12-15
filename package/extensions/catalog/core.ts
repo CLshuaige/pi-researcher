@@ -313,11 +313,6 @@ export function queryAdditions(
   };
 }
 
-/** Newly added skills only (added=true), paginated like the tools catalog. */
-export function queryAddedSkills(skills: ToolEntry[], options: ToolQueryOptions = {}): AdditionPage {
-  return queryAdditions({ skills }, options);
-}
-
 /** `?tag=仿真&tag=科学计算` and `?tag=仿真,科学计算` are both accepted. */
 export function parseTags(value: unknown): string[] {
   const list = Array.isArray(value) ? value : value === undefined ? [] : [value];
