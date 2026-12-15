@@ -35,10 +35,11 @@ function plain(call: Call) {
   expect(system).toContain('Research workflow is off');
   expect(system).not.toContain('For research requests use the registered /research command');
   expect(system).not.toContain('You are the research manager responsible');
-  // This isolated Pi agent has only its four default tools in a plain session.
+  // This isolated Pi agent has its built-in and standalone tools, but no workflow tools in plain chat.
   expect((call.tools || []).map((t) => t.function.name).sort()).toEqual([
     'bash',
     'edit',
+    'fds_simulate',
     'read',
     'write',
   ]);
@@ -131,6 +132,30 @@ test('plain Pi chat: first send, literal slash commands, restored history and pe
   expect((await request.post(api + '/presentation/retry', { data: {} })).status()).toBe(409);
   noResearchFiles(await snapshot(request, api));
   expect(h.calls).toHaveLength(3);
+});
+
+test('plain chat can invoke the FDS tool without starting a workflow', async ({ request, h }) => {
+  const draft = await post(request, `${h.url}/studioapi/sessions`);
+  const api = `${h.url}/studioapi/sessions/${draft.id}`;
+  await post(request, api + '/research-mode', { enabled: false });
+  const { items } = await (await request.get(`${h.url}/studioapi/additions`)).json();
+  const available = items.find((item: {id: string}) => item.id === 'fds_simulate').available;
+  h.tool('write', { path: 'case.fds', content: "&HEAD CHID='case' /\n&MESH IJK=8,8,8, XB=0,1,0,1,0,1 /\n&TIME T_END=0.1 /\n&TAIL /\n" });
+  h.tool('fds_simulate', { casePath: 'case.fds', timeoutSeconds: 30 });
+  await post(request, api + '/messages', { text: '直接调用 FDS 工具测试，无需科研流程', researchEnabled: false });
+  const s = await idle(request, api);
+  const tool = s.messages.find(m => m.role === 'tool' && m.name === 'fds_simulate');
+  expect(tool).toBeDefined();
+  if (available) {
+    expect(tool!.status, tool!.text).toBe('completed');
+    const result = JSON.parse(tool!.text);
+    expect(await readFile(join(result.runDir, 'case.out'), 'utf8')).toContain('STOP: FDS completed successfully');
+    expect(result.artifacts).toContain('case_hrr.csv');
+  } else {
+    expect(tool!.text).toContain('FDS executable unavailable');
+  }
+  h.calls.forEach(plain);
+  noResearchFiles(s);
 });
 
 test('ordinary mode preserves attachments and quotes through editing, regeneration and tool retry', async ({

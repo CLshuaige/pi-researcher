@@ -1,13 +1,32 @@
-.settings-dialog.wide:has(.cap-library) {
-  width: min(940px, 96vw);
-  height: min(636px, 90dvh);
+/* Both views share the shell; hiding the conversation keeps its unsent work mounted. */
+.app-shell[data-view='library'] > :is(.topbar, .conversation, .inspector) {
+  display: none;
+}
+.library-page {
+  grid-column: 2 / -1;
+  grid-row: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--background);
+}
+.library-page .topbar {
+  flex: 0 0 var(--header-h);
+}
+.library-page .topbar-title h1 {
+  max-width: none;
+}
+.library-content {
+  overflow-y: auto;
+  outline: none;
+  flex: 1;
 }
 .cap-library {
   --accent: #7355b6;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  flex: 1;
+  padding: clamp(24px, 4vw, 56px) clamp(20px, 4vw, 64px);
+  max-width: 1600px;
+  margin: 0 auto;
 }
 .cap-library[data-shelf='skill'] {
   --accent: var(--cobalt);
@@ -18,11 +37,19 @@
 .cap-library[data-shelf='tool'] {
   --accent: #a86724;
 }
+.cap-filters,
 .cap-nav {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cap-filters {
+  justify-content: space-between;
+  gap: 16px;
+  margin: 24px 0;
+}
+.cap-nav {
   gap: 4px;
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--line);
 }
 .cap-nav button {
   display: inline-flex;
@@ -37,22 +64,10 @@
   color: var(--ink);
   font-weight: 650;
 }
-.cap-heading {
-  padding: 20px 24px 12px;
-}
-.cap-heading > span,
-.cap-search {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.cap-heading > span {
-  color: var(--muted);
-  font-size: 12px;
-}
-.cap-heading h3 {
-  margin: 6px 0;
+.cap-heading h2 {
+  margin-bottom: 6px;
   font-size: 24px;
+  letter-spacing: -0.02em;
 }
 .cap-heading p,
 .cap-summary,
@@ -62,10 +77,13 @@
   color: var(--ink-2);
 }
 .cap-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 320px);
   border: 1px solid var(--line);
   border-radius: 9px;
   padding: 8px 12px;
-  margin: 0 24px 14px;
   color: var(--muted);
 }
 .cap-search:focus-within {
@@ -73,14 +91,11 @@
 }
 .cap-search input {
   width: 100%;
+  min-width: 0;
   border: none;
   outline: none;
   background: transparent;
   color: var(--ink);
-}
-.cap-results {
-  overflow-y: auto;
-  padding: 2px 24px 24px;
 }
 .cap-results > p button {
   text-decoration: underline;
@@ -88,10 +103,11 @@
 }
 .cap-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 256px), 1fr));
+  gap: 16px;
 }
 .cap-card {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -143,15 +159,23 @@
 .cap-card small {
   color: var(--muted);
 }
+@media (max-width: 860px) {
+  .library-page {
+    grid-column: 1 / -1;
+  }
+  .cap-search {
+    width: 100%;
+  }
+}
 @media (max-width: 480px) {
   .cap-nav {
-    padding: 10px;
     gap: 0;
   }
   .cap-nav button {
     padding: 8px;
   }
-  .cap-heading {
-    padding-top: 12px;
+  .cap-filters {
+    gap: 10px;
+    margin: 16px 0;
   }
 }

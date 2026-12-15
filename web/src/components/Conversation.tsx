@@ -204,7 +204,7 @@ function UserMessage({
 }
 export function Conversation({
   session: s,
-  libraryOpen,
+  libraryTarget,
   onLibraryChange,
   messageJump,
   connected,
@@ -220,7 +220,7 @@ export function Conversation({
   resolveToolFile,
   reportError,
 }: {
-  libraryOpen: boolean;
+  libraryTarget: HTMLDivElement | null;
   onLibraryChange: (open: boolean) => void;
   session: ResearchSession;
   messageJump?: { messageId: string; sequence: number };
@@ -319,7 +319,7 @@ export function Conversation({
   };
   const composer = (
     <div ref={composerArea} className="conversation-composer">
-      {s.researchEnabled && (checklistState || s.question) && (
+      {((s.researchEnabled && checklistState) || s.question) && (
         <ChecklistDock
           key={s.id}
           sessionId={s.id}
@@ -334,7 +334,7 @@ export function Conversation({
         />
       )}
       <Composer
-        libraryOpen={libraryOpen}
+        libraryTarget={libraryTarget}
         onLibraryChange={onLibraryChange}
         sessionId={s.id}
         researchEnabled={s.researchEnabled}

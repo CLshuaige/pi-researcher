@@ -1,17 +1,10 @@
+import { createPortal } from 'react-dom';
 import { Button } from './ui/Button';
 import { FileIcon } from './FileIcon';
-import { api, type CatalogEntry } from '../api';
+import { api } from '../api';
 import { capabilities, type Capability } from '../lib/capabilities';
 import { CapabilityLibrary } from './CapabilityLibrary';
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  Fragment,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment } from 'react';
 import {
   LayoutGrid,
   Pause,
@@ -26,7 +19,7 @@ import {
 import type { Attachment, MessageQuote, RunStatus } from '../../shared/types';
 
 export function Composer({
-  libraryOpen,
+  libraryTarget,
   onLibraryChange,
   sessionId,
   researchEnabled,
@@ -49,7 +42,7 @@ export function Composer({
   reportError,
   onPreviewFile,
 }: {
-  libraryOpen: boolean;
+  libraryTarget: HTMLDivElement | null;
   onLibraryChange: (open: boolean) => void;
   sessionId: string;
   researchEnabled: boolean;
@@ -92,40 +85,9 @@ export function Composer({
   const [files, setFiles] = useState<Attachment[]>(savedDraft.files);
   const [commandIndex, setCommandIndex] = useState(0);
   const [commandDismissed, setCommandDismissed] = useState(false);
-  const [catalog, setCatalog] = useState<{ skills: CatalogEntry[]; tools: CatalogEntry[] }>({
-    skills: [],
-    tools: [],
-  });
+  const [entries, setEntries] = useState<Capability[]>([]);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [catalogState, setCatalogState] = useState<'loading' | 'ready' | 'error'>('loading');
-  useEffect(() => {
-    let cancelled = false;
-    async function loadTools() {
-      const first = await api.tools({ pageSize: 100 });
-      const tools = [...first.items];
-      for (let page = 2; page <= first.pages; page++) {
-        if (cancelled) break;
-        tools.push(...(await api.tools({ page, pageSize: 100 })).items);
-      }
-      return tools;
-    }
-    setCatalogState('loading');
-    void Promise.all([loadTools(), api.skills()])
-      .then(([tools, skills]) => {
-        if (!cancelled) {
-          setCatalog({ tools, skills: skills.items });
-          setCatalogState('ready');
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setCatalogState('error');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [loadAttempt]);
-  // The slash menu is branch additions only; it does not depend on the full card library.
-  const [palette, setPalette] = useState<Capability[]>([]);
   useEffect(() => {
     let cancelled = false;
     async function loadAdditions() {
@@ -134,21 +96,19 @@ export function Composer({
       for (let page = 2; !cancelled && page <= first.pages; page++) {
         items.push(...(await api.additions({ page, pageSize: 100 })).items);
       }
-      if (!cancelled)
-        setPalette(
-          capabilities(
-            items.filter((item) => item.kind === 'skill'),
-            items.filter((item) => item.kind === 'tool'),
-          ).filter((entry) => entry.shelf !== 'expert'),
-        );
+      if (!cancelled) {
+        setEntries(capabilities(items));
+        setCatalogState('ready');
+      }
     }
+    setCatalogState('loading');
     void loadAdditions().catch(() => {
-      /* Manual slash commands remain available. */
+      if (!cancelled) setCatalogState('error');
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadAttempt]);
   useEffect(() => {
     if (!draft) {
       try {
@@ -205,6 +165,12 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null);
   const editorRoot = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const wasBrowsing = useRef(false);
+  useLayoutEffect(() => {
+    if (libraryTarget) libraryTarget.focus();
+    else if (wasBrowsing.current) input.current?.focus();
+    wasBrowsing.current = !!libraryTarget;
+  }, [libraryTarget]);
   const appliedFocus = useRef(0);
   useLayoutEffect(() => {
     if (focusRequest <= appliedFocus.current || busy || uploading || !connected) return;
@@ -259,13 +225,12 @@ export function Composer({
   const hasQuotes = (quotes?.length ?? 0) > 0;
   // The menu opens only while the first token is still being typed: "/" then letters,
   // no space yet. Once arguments follow, Enter sends as usual.
-  const entries = useMemo(() => capabilities(catalog.skills, catalog.tools), [catalog]);
   const paletteQuery =
     text.startsWith('/') && !text.includes('\n') && !/\s/.test(text)
       ? text.slice(1).toLowerCase()
       : null;
   const paletteMatches =
-    paletteQuery === null ? [] : palette.filter((entry) => entry.search.includes(paletteQuery));
+    paletteQuery === null ? [] : entries.filter((entry) => entry.search.includes(paletteQuery));
   const paletteOpen = paletteQuery !== null && !commandDismissed && paletteMatches.length > 0;
   const activeEntry = Math.min(commandIndex, Math.max(0, paletteMatches.length - 1));
 
@@ -280,7 +245,7 @@ export function Composer({
     if (fromLibrary) onLibraryChange(false);
     setCommandDismissed(true);
     setCommandIndex(0);
-    input.current?.focus();
+    if (!fromLibrary) input.current?.focus();
   }
 
   useEffect(() => {
@@ -296,6 +261,7 @@ export function Composer({
     try {
       const trimmed = text.trim();
       const isCommand =
+        (researchEnabled || /^\/tools(?:\s|$)/i.test(trimmed)) &&
         trimmed.startsWith('/') && trimmed.length > 1 && !files.length && !hasQuote && !hasQuotes;
       if (stopMode) await onStop();
       else if (isCommand && onCommand) {
@@ -348,19 +314,20 @@ export function Composer({
   const isMultiline = text.includes('\n') || text.length > 40;
   return (
     <div className="composer-area" ref={editorRoot}>
-      {libraryOpen && (
-        <CapabilityLibrary
-          entries={entries}
-          loading={catalogState === 'loading'}
-          error={catalogState === 'error'}
-          retry={() => setLoadAttempt((n) => n + 1)}
-          onClose={() => onLibraryChange(false)}
-          onPick={(entry) => applyEntry(entry, true)}
-          input={input.current}
-          researchEnabled={researchEnabled}
-          locked={busy || uploading || !connected}
-        />
-      )}
+      {/* Keep the draft and slash menu in this composer while the catalog fills the workspace. */}
+      {libraryTarget &&
+        createPortal(
+          <CapabilityLibrary
+            entries={entries}
+            loading={catalogState === 'loading'}
+            error={catalogState === 'error'}
+            retry={() => setLoadAttempt((n) => n + 1)}
+            onPick={(entry) => applyEntry(entry, true)}
+            researchEnabled={researchEnabled}
+            locked={busy || uploading || !connected}
+          />,
+          libraryTarget,
+        )}
       <form
         className="composer-row"
         onSubmit={(event) => {
@@ -440,11 +407,9 @@ export function Composer({
             <div className="composer-command-menu" role="listbox" aria-label="技能与工具">
               {paletteMatches.map((entry, index) => (
                 <Fragment key={entry.key}>
-                  {(index === 0 ||
-                    (paletteMatches[index - 1].shelf === 'skill') !==
-                      (entry.shelf === 'skill')) && (
+                  {(index === 0 || paletteMatches[index - 1].kind !== entry.kind) && (
                     <div className="composer-command-section">
-                      {entry.shelf === 'skill' ? '技能' : '工具'}
+                      {entry.kind === 'skill' ? '技能' : '工具'}
                     </div>
                   )}
                   <button
@@ -463,7 +428,7 @@ export function Composer({
                   >
                     <span className="composer-command-usage">{entry.name}</span>
                     <span className="composer-command-hint">
-                      {entry.shelf === 'skill'
+                      {entry.kind === 'skill'
                         ? entry.summary
                         : [entry.id, ...entry.tags].join(' · ')}
                       {!entry.available && ` · ${entry.reason ?? '未安装'}`}

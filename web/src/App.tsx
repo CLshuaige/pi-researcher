@@ -3,6 +3,7 @@ import { readableError } from '../shared/errors';
 import { applyTheme } from './lib/theme';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   FileBox,
   GitBranch,
   PanelLeftOpen,
@@ -114,7 +115,8 @@ export default function App() {
   const hasFile = (path: string) => files.has(path);
   const [loggedOut, setLoggedOut] = useState(false);
   const [error, setError] = useState('');
-  const [librarySession, setLibrarySession] = useState<string>();
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryTarget, setLibraryTarget] = useState<HTMLDivElement | null>(null);
   const [sidebar, setSidebar] = useState(() => window.innerWidth > 860);
   const [flowOpen, setShowFlow] = useState(false);
   const [showArtifacts, setShowArtifacts] = useState(false);
@@ -165,6 +167,7 @@ export default function App() {
   const showFlow = researchEnabled && flowOpen;
   const isEmptySession = session?.messages.length === 0;
   const hasPreviewTabs = previewTabs.length > 0 && inspectorView === 'preview';
+  const inspectorVisible = !libraryOpen && (showFlow || showArtifacts || hasPreviewTabs);
   const hasArtifacts = (session?.artifacts?.length ?? 0) > 0;
   useEffect(() => {
     if (!researchEnabled) {
@@ -297,7 +300,12 @@ export default function App() {
       );
     });
   }, []);
+  function changeLibrary(open: boolean) {
+    setLibraryOpen(open);
+    if (window.innerWidth <= 860) setSidebar(false);
+  }
   function select(id: string) {
+    changeLibrary(false);
     if (active.current === id) return;
     setMessageJump(undefined);
     setPreviewTabs([]);
@@ -309,7 +317,6 @@ export default function App() {
     active.current = id;
     setActiveId(id);
     setConnected(false);
-    if (window.innerWidth <= 860) setSidebar(false);
     try {
       localStorage.setItem('gewu-active-session', id);
       window.history.replaceState(null, '', `/c/${id}`);
@@ -402,7 +409,11 @@ export default function App() {
       void api
         .presentationVisible(
           activeId,
-          connected && showFlow && !hasPreviewTabs && document.visibilityState === 'visible',
+          connected &&
+            showFlow &&
+            !libraryOpen &&
+            !hasPreviewTabs &&
+            document.visibilityState === 'visible',
           viewer.current,
         )
         .catch(() => {});
@@ -413,7 +424,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', update);
       void api.presentationVisible(activeId, false, viewer.current).catch(() => {});
     };
-  }, [activeId, showFlow, hasPreviewTabs, connected]);
+  }, [activeId, showFlow, libraryOpen, hasPreviewTabs, connected]);
   function resolveToolFile(reference: string) {
     if (!session) return;
     let path = workspaceFileReference(reference, session);
@@ -516,6 +527,7 @@ export default function App() {
   }
   async function newResearch() {
     if (creating) return;
+    changeLibrary(false);
     setCreating(true);
     setShowSettings(false);
     try {
@@ -568,11 +580,21 @@ export default function App() {
   return (
     <div
       className="app-shell"
+      data-view={libraryOpen ? 'library' : 'conversation'}
       data-sidebar={sidebar ? 'open' : 'closed'}
-      data-inspector={showFlow || showArtifacts || hasPreviewTabs ? 'open' : 'closed'}
+      data-inspector={inspectorVisible ? 'open' : 'closed'}
+      onKeyDown={(event) => {
+        if (
+          libraryOpen &&
+          event.key === 'Escape' &&
+          !event.nativeEvent.isComposing &&
+          event.target instanceof Element &&
+          event.target.closest('.library-page')
+        ) changeLibrary(false);
+      }}
       style={
         {
-          gridTemplateColumns: `${sidebar ? sidebarW : 0}px minmax(0, 1fr) ${showFlow || showArtifacts || hasPreviewTabs ? visibleInspectorW : 0}px`,
+          gridTemplateColumns: `${sidebar ? sidebarW : 0}px minmax(0, 1fr) ${inspectorVisible ? visibleInspectorW : 0}px`,
         } as React.CSSProperties
       }
     >
@@ -586,10 +608,8 @@ export default function App() {
         onNew={() => void newResearch()}
         creating={creating}
         libraryDisabled={!session || creating || !connected}
-        onOpenLibrary={() => {
-          setLibrarySession(session?.id);
-          if (window.innerWidth <= 860) setSidebar(false);
-        }}
+        libraryOpen={libraryOpen}
+        onOpenLibrary={() => changeLibrary(true)}
         onCollapse={() => setSidebar(false)}
         onRename={(id, title) => void act(() => api.rename(id, title))}
         onDelete={(id) => void handleDelete(id)}
@@ -616,6 +636,28 @@ export default function App() {
           aria-label="调整侧边栏宽度"
           aria-orientation="vertical"
         />
+      )}
+      {libraryOpen && (
+        <main className="library-page" aria-label="SciToolWorld">
+          <header className="topbar">
+            <div className="topbar-title">
+              {!sidebar && (
+                <button
+                  className="icon-button sidebar-reopen"
+                  aria-label="展开会话边栏"
+                  onClick={() => setSidebar(true)}
+                >
+                  <PanelLeftOpen size={20} />
+                </button>
+              )}
+              <h1>SciToolWorld</h1>
+            </div>
+            <button className="toolbar-button" onClick={() => changeLibrary(false)}>
+              <ArrowLeft size={16} /> 返回对话
+            </button>
+          </header>
+          <div className="library-content" ref={setLibraryTarget} tabIndex={-1} />
+        </main>
       )}
       <header className="topbar">
         <div className="topbar-title">
@@ -724,8 +766,8 @@ export default function App() {
         <Conversation
           key={session.id}
           session={session}
-          libraryOpen={librarySession === session.id}
-          onLibraryChange={open => setLibrarySession(open ? session.id : undefined)}
+          libraryTarget={libraryTarget}
+          onLibraryChange={changeLibrary}
           messageJump={messageJump?.sessionId === session.id ? messageJump : undefined}
           connected={connected && !creating}
           onResearchChange={(enabled) => act(() => api.setResearchEnabled(session.id, enabled))}

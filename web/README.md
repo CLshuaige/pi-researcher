@@ -37,6 +37,10 @@ npm --prefix web start
 
 Open [http://127.0.0.1:3001](http://127.0.0.1:3001). One server now serves both the built UI and API.
 
+## Tools and the research switch
+
+The conversation's research switch controls orchestration, not access to standalone tools. Both modes load FDS (`fds_simulate`), the `/tools` catalog command, and installed standalone search, paper-reading and question providers. Turning research off does not install missing plugins or runtimes, bypass their settings, or start a research checklist. The researcher, managed research subagents and stage skills are only loaded for research sessions. When adding a standalone Web tool, register its provider in the shared `mainExtensionPaths` list in `web/server/pi.ts`; a catalog card alone does not expose a tool to the model.
+
 ## Research boards (Web only)
 
 New Web research enables an independent Presentation session. The host sends changed stage identity, user research questions and a project file inventory to this session; Research and CLI sessions do not load its Extension or Skill. The designer browses and reads actual workspace files, including paginated text/PDF and existing research figures. Each role uses its own theme color and icon; the generated sheet grows naturally with its content. Checklist content is only a short fallback before a board is published. The right inspector initially shows the nodes and research activity, with artifacts collapsed. Drag or scroll in either direction to pan the canvas; use +/- or pinch to zoom. Use the stage arrows to navigate; the resource trees remain below each board.

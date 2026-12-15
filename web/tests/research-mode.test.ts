@@ -37,6 +37,8 @@ test('plain turns keep their input at the SDK boundary and cannot wake the resea
       const live = await ensure(...args);
       if (calls.length === 0) {
         assert.equal(live.session.extensionRunner.getCommand('research'), undefined);
+        assert.ok(live.session.getActiveToolNames().includes('fds_simulate'));
+        assert.ok(live.session.extensionRunner.getCommand('tools'));
         assert.deepEqual(live.session.resourceLoader.getSkills().skills, []);
         assert.match(live.session.systemPrompt, /Research workflow is off/);
         t.mock.method(
@@ -89,6 +91,7 @@ test('plain turns keep their input at the SDK boundary and cannot wake the resea
   // A normal research send still dispatches the registered slash command.
   const research = await ensure(s);
   assert.notEqual(research.session, live.session);
+  assert.ok(research.session.getActiveToolNames().includes('fds_simulate'));
   assert.ok(research.session.extensionRunner.getCommand('research'));
   t.mock.method(
     research.session,
@@ -104,5 +107,8 @@ test('plain turns keep their input at the SDK boundary and cannot wake the resea
   assert.deepEqual(calls.at(-1), { text: '/research -- 研究问题', expand: true, steer: undefined });
   await service.setResearchEnabled(s, false);
   assert.equal(calls.at(-1)?.text, '/research stop');
-  assert.equal((await ensure(s)).session.extensionRunner.getCommand('research'), undefined);
+  const plainAgain = (await ensure(s)).session;
+  assert.equal(plainAgain.extensionRunner.getCommand('research'), undefined);
+  assert.ok(plainAgain.getActiveToolNames().includes('fds_simulate'));
+  assert.ok(!plainAgain.getActiveToolNames().includes('research_checklist'));
 });
