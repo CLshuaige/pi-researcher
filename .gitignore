@@ -33,3 +33,5 @@ ResearchClawBench
 !/package/tests/
 /package/tests/*
 !/package/tests/fds.test.ts
+# Track the document tools contract; other package fixtures stay ignored.
+!/package/tests/docs.test.ts

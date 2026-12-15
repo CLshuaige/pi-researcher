@@ -183,6 +183,7 @@ export class PiBridge {
     const extensionPaths = [
       join(this.root, 'package/extensions/researcher/index.ts'),
       join(this.root, 'package/extensions/fds/index.ts'),
+      join(this.root, 'package/extensions/docs/index.ts'),
       join(this.root, 'package/extensions/catalog/index.ts'),
     ];
     const optional = [

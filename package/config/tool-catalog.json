@@ -148,6 +148,56 @@
       "availability": { "kind": "fds" }
     },
     {
+      "id": "pdf_text_extract",
+      "name": "PDF 文本提取",
+      "summary": "从工作区 PDF 中提取可复制文本，可按页码范围读取；扫描件需先 OCR，本工具不识别图片文字。",
+      "tags": ["文档", "PDF", "文本提取"],
+      "category": "文档处理",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "always" }
+    },
+    {
+      "id": "docx_text_extract",
+      "name": "Word 文本提取",
+      "summary": "提取工作区 .docx 的段落与表格文字，返回纯文本、段落/表格数量和表格数据。",
+      "tags": ["文档", "Word", "文本提取"],
+      "category": "文档处理",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "always" }
+    },
+    {
+      "id": "xlsx_to_csv",
+      "name": "Excel 转 CSV",
+      "summary": "把工作区 .xlsx 的指定工作表转换为 CSV 文本，可限制导出行数。",
+      "tags": ["文档", "Excel", "CSV", "格式转换"],
+      "category": "文档处理",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "always" }
+    },
+    {
+      "id": "markdown_to_html",
+      "name": "Markdown 转 HTML",
+      "summary": "把 Markdown 文本渲染为 HTML，支持表格与代码块，适合生成网页或邮件内容。",
+      "tags": ["文档", "Markdown", "HTML", "格式转换"],
+      "category": "文档处理",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "always" }
+    },
+    {
+      "id": "html_to_text",
+      "name": "HTML 正文提取",
+      "summary": "剥离脚本和样式，从 HTML 中提取标题、正文文本与前若干个链接。",
+      "tags": ["文档", "HTML", "文本提取"],
+      "category": "文档处理",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "always" }
+    },
+    {
       "id": "academic_search",
       "name": "文献检索",
       "summary": "跨 arXiv、Crossref、OpenAlex、PubMed 等来源检索学术文献并去重。",

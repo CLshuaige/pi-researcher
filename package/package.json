@@ -29,6 +29,7 @@
     "extensions": [
       "./extensions/researcher/index.ts",
       "./extensions/fds/index.ts",
+      "./extensions/docs/index.ts",
       "./extensions/catalog/index.ts"
     ],
     "skills": [
