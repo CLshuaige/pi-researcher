@@ -135,15 +135,20 @@ export function Composer({
     skills: [],
     tools: [],
   });
-  // Loaded once: commands work immediately, skills and tools appear when the catalog answers.
+  // Loaded once: only capabilities added on this branch (GET /studioapi/additions) appear here.
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([api.tools({ pageSize: 100 }), api.skills()])
-      .then(([tools, skills]) => {
-        if (!cancelled) setCatalog({ tools: tools.items, skills: skills.items });
+    void api
+      .additions({ pageSize: 100 })
+      .then((page) => {
+        if (cancelled) return;
+        setCatalog({
+          tools: page.items.filter((item) => item.kind === 'tool'),
+          skills: page.items.filter((item) => item.kind === 'skill'),
+        });
       })
       .catch(() => {
-        /* commands alone still work */
+        /* nothing added yet or the catalog is unreachable: the palette stays empty */
       });
     return () => {
       cancelled = true;

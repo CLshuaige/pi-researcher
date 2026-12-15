@@ -30,7 +30,7 @@ import {
   hasWorkspaceOverride,
   type ConfigKey,
 } from './config.ts';
-import { parseTags, queryTools, readToolCatalog } from './tool-catalog.ts';
+import { parseTags, queryAdditions, queryTools, readToolCatalog } from './tool-catalog.ts';
 import { presentEntry, readSkillCatalog } from '../../package/extensions/catalog/core.ts';
 
 const defaultResearchModel = 'blsc/Kimi-K3.1-Pro';
@@ -146,6 +146,29 @@ export async function createApp(root: string, dataDir: string) {
       const catalog = await readSkillCatalog(root);
       const items = catalog.skills.map((skill) => presentEntry(root, skill));
       res.set('Cache-Control', 'no-store').json({ items, total: items.length });
+    } catch (error) {
+      res.status(500).json({ error: readableError(error) });
+    }
+  });
+  // 新增能力目录：只返回本分支新增的 skill 与 tool（目录里 added=true 的条目），独立于全量 /tools、/skills。
+  app.get(`${API_PREFIX}/additions`, async (req, res) => {
+    try {
+      const [tools, skills] = await Promise.all([readToolCatalog(root), readSkillCatalog(root)]);
+      res.set('Cache-Control', 'no-store').json(
+        queryAdditions(
+          { tools: tools.tools, skills: skills.skills },
+          {
+            q: typeof req.query.q === 'string' ? req.query.q : '',
+            tags: parseTags(req.query.tag),
+            category: typeof req.query.category === 'string' ? req.query.category : undefined,
+            kind:
+              req.query.kind === 'tool' || req.query.kind === 'skill' ? req.query.kind : undefined,
+            page: req.query.page,
+            pageSize: req.query.pageSize,
+            root,
+          },
+        ),
+      );
     } catch (error) {
       res.status(500).json({ error: readableError(error) });
     }

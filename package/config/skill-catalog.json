@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "技能目录：面向界面的中文名称、简介与标签。技能本体是 package/skills/<id>/SKILL.md，这里只做展示与检索。",
+  "description": "技能目录：面向界面的中文名称、简介与标签。技能本体是 package/skills/<id>/SKILL.md，这里只做展示与检索。added=true 表示本分支新增的技能；GET /studioapi/additions 只返回新增内容，GET /studioapi/skills 返回全部。",
   "skills": [
     {
       "id": "research-task",

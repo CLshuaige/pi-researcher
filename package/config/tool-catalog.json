@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "工具目录：面向界面的中文名称、简介与标签。工具的实际注册仍在 pi 扩展里，这里只做展示与检索，不改动运行时行为。",
+  "description": "工具目录：面向界面的中文名称、简介与标签。工具的实际注册仍在 pi 扩展里，这里只做展示与检索，不改动运行时行为。added=true 表示本分支新增的工具；分页接口 GET /studioapi/additions 只返回新增内容，GET /studioapi/tools 与 /tools 命令返回全部。",
   "tools": [
     {
       "id": "read",
@@ -144,6 +144,7 @@
       "tags": ["仿真", "火灾科学", "科学计算", "数值计算"],
       "category": "科学计算",
       "scope": "both",
+      "added": true,
       "availability": { "kind": "fds" }
     },
     {

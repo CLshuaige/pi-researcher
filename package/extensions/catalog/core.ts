@@ -25,6 +25,8 @@ export interface ToolEntry {
   tags: string[];
   category: string;
   scope: ToolScope;
+  /** Marks capabilities added on this branch; GET /studioapi/additions only returns these. */
+  added?: boolean;
   availability?: AvailabilityRule;
 }
 
@@ -91,6 +93,7 @@ export function validateCatalog(value: unknown): ToolCatalog {
     if (!Array.isArray(tool.tags) || !tool.tags.length) fail(`${at}.tags 必须是非空数组`);
     if (tool.tags.some((tag) => typeof tag !== 'string' || !tag.trim())) fail(`${at}.tags 含空标签`);
     if (!SCOPES.includes(tool.scope)) fail(`${at}.scope 必须是 ${SCOPES.join(' / ')}`);
+    if (tool.added !== undefined && typeof tool.added !== 'boolean') fail(`${at}.added 必须是布尔值`);
     const kind = tool.availability?.kind ?? 'always';
     if (!['always', 'path', 'plugin', 'fds'].includes(kind)) fail(`${at}.availability.kind 未知：${kind}`);
     if (kind === 'path' && !tool.availability?.path) fail(`${at}.availability.path 缺失`);
@@ -182,6 +185,84 @@ export function queryTools(tools: ToolEntry[], options: ToolQueryOptions = {}): 
     pages,
     tags: countFacets(byText.flatMap((tool) => tool.tags)),
     categories: countFacets(byText.map((tool) => tool.category)),
+  };
+}
+
+export type AdditionKind = 'tool' | 'skill';
+
+export interface AdditionItem extends ToolItem {
+  kind: AdditionKind;
+}
+
+export interface AdditionQueryOptions extends ToolQueryOptions {
+  kind?: AdditionKind | '';
+}
+
+export interface AdditionPage {
+  items: AdditionItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pages: number;
+  tags: Facet[];
+  categories: Facet[];
+  kinds: Facet[];
+}
+
+/**
+ * Query only the capabilities added on this branch (`added: true`) from both catalogs.
+ * The full catalogs stay available through queryTools / readSkillCatalog.
+ */
+export function queryAdditions(
+  catalogs: { tools: ToolEntry[]; skills?: ToolEntry[] },
+  options: AdditionQueryOptions = {},
+): AdditionPage {
+  const root = options.root ?? process.cwd();
+  const pageSize = Math.min(toPositiveInt(options.pageSize, DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE);
+  const requestedPage = toPositiveInt(options.page, 1);
+  const needle = lower(options.q ?? '');
+  const wanted = [...new Set((options.tags ?? []).map(lower).filter(Boolean))];
+  const category = lower(options.category ?? '');
+  const kind = lower(options.kind ?? '');
+
+  const added: { entry: ToolEntry; kind: AdditionKind }[] = [
+    ...catalogs.tools
+      .filter((entry) => entry.added === true)
+      .map((entry) => ({ entry, kind: 'tool' as const })),
+    ...(catalogs.skills ?? [])
+      .filter((entry) => entry.added === true)
+      .map((entry) => ({ entry, kind: 'skill' as const })),
+  ];
+
+  const byKind = kind ? added.filter((item) => item.kind === kind) : added;
+  const byCategory = category
+    ? byKind.filter((item) => lower(item.entry.category) === category)
+    : byKind;
+  const byText = byCategory.filter((item) => matchesText(item.entry, needle));
+  const filtered = wanted.length
+    ? byText.filter((item) =>
+        wanted.every((tag) => item.entry.tags.some((value) => lower(value) === tag)),
+      )
+    : byText;
+
+  const total = filtered.length;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(requestedPage, pages);
+  const start = (page - 1) * pageSize;
+  const items = filtered.slice(start, start + pageSize).map(({ entry, kind: entryKind }) => ({
+    ...presentEntry(root, entry),
+    kind: entryKind,
+  }));
+
+  return {
+    items,
+    total,
+    page,
+    pageSize,
+    pages,
+    tags: countFacets(byText.flatMap((item) => item.entry.tags)),
+    categories: countFacets(byText.map((item) => item.entry.category)),
+    kinds: countFacets(byText.map((item) => item.kind)),
   };
 }
 

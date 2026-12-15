@@ -5,6 +5,7 @@ import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   parseTags,
+  queryAdditions,
   queryTools,
   readSkillCatalog,
   readToolCatalog,
@@ -116,4 +117,48 @@ test('facets follow the text filter and categories are reported', () => {
 test('category filter narrows before text search', () => {
   assert.deepEqual(queryTools(fixture, { category: '内置' }).items.map((item) => item.id), ['epsilon']);
   assert.equal(queryTools(fixture, { category: '内置', q: '仿真' }).total, 0);
+});
+
+test('additions only return capabilities flagged added=true', async () => {
+  const [tools, skills] = await Promise.all([readToolCatalog(root), readSkillCatalog(root)]);
+  const page = queryAdditions({ tools: tools.tools, skills: skills.skills }, { root });
+  assert.deepEqual(page.items.map((item) => `${item.kind}:${item.id}`), ['tool:fds_simulate']);
+  assert.equal(page.total, 1);
+  assert.equal(page.items[0].name, '火灾仿真');
+  assert.deepEqual(page.kinds, [{ name: 'tool', count: 1 }]);
+});
+
+test('additions mix tools and skills, filter by kind, tag and text, and paginate', () => {
+  const addedTool = (id: string, name: string, tags: string[]): ToolEntry => ({
+    ...tool(id, name, tags),
+    added: true,
+  });
+  const addedSkill: ToolEntry = { ...tool('my-skill', '我的技能', ['技能', '仿真'], '新增'), added: true };
+  const catalogs = {
+    tools: [...fixture, addedTool('fds', '火灾仿真', ['仿真', '火灾科学'])],
+    skills: [tool('research-task', '任务解析', ['研究流程']), addedSkill],
+  };
+  const all = queryAdditions(catalogs);
+  assert.deepEqual(all.items.map((item) => `${item.kind}:${item.id}`), ['tool:fds', 'skill:my-skill']);
+  assert.equal(all.total, 2);
+  assert.deepEqual(queryAdditions(catalogs, { kind: 'skill' }).items.map((item) => item.id), ['my-skill']);
+  assert.deepEqual(queryAdditions(catalogs, { q: '火灾' }).items.map((item) => item.id), ['fds']);
+  assert.equal(queryAdditions(catalogs, { tags: ['仿真', '火灾科学'] }).total, 1);
+  assert.equal(queryAdditions(catalogs, { tags: ['不存在'] }).total, 0);
+
+  const first = queryAdditions(catalogs, { page: 1, pageSize: 1 });
+  assert.equal(first.pages, 2);
+  assert.deepEqual(first.items.map((item) => item.id), ['fds']);
+  assert.deepEqual(queryAdditions(catalogs, { page: 2, pageSize: 1 }).items.map((item) => item.id), ['my-skill']);
+  assert.equal(first.kinds.length, 2);
+});
+
+test('the added flag must be a boolean when present', () => {
+  assert.throws(
+    () => validateCatalog({ version: 1, tools: [{ ...tool('a', 'A', ['x']), added: 'yes' }] }),
+    /added/,
+  );
+  assert.doesNotThrow(() =>
+    validateCatalog({ version: 1, tools: [{ ...tool('a', 'A', ['x']), added: true }] }),
+  );
 });
