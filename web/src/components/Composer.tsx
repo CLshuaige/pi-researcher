@@ -19,6 +19,9 @@ interface PaletteEntry {
   search: string;
 }
 
+/** Internal workflow tools stay out of the palette: users drive research through skills. */
+const HIDDEN_TOOL_CATEGORY = '研究流程';
+
 const SECTION_TITLES: Record<PaletteKind, string> = {
   skill: '技能',
   tool: '工具',
@@ -256,12 +259,13 @@ export function Composer({
   const hasQuotes = (quotes?.length ?? 0) > 0;
   // The menu opens only while the first token is still being typed: "/" then letters,
   // no space yet. Once arguments follow, Enter sends as usual.
-  // The catalogs only contain capabilities added on top of the stock platform, so the
-  // palette lists them as-is; unavailable entries stay visible with their reason.
   const palette = useMemo<PaletteEntry[]>(
     () => [
       ...catalog.skills.map(skillEntry),
       ...catalog.tools
+        // Child-only tools and workflow plumbing (research_plan/checklist/job/delegate)
+        // are driven by the research flow, not picked by hand here.
+        .filter((tool) => tool.scope !== 'child' && tool.category !== HIDDEN_TOOL_CATEGORY)
         .map(toolEntry)
         .sort((a, b) => Number(a.unavailable ?? false) - Number(b.unavailable ?? false)),
     ],

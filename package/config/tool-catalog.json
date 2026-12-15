@@ -1,7 +1,142 @@
 {
   "version": 1,
-  "description": "本分支新增的工具目录（不含平台原有内置工具与第三方插件）。只登记我们后续新加的扩展工具：中文名称、简介、标签、分类与可用性规则；工具的实际注册仍在 pi 扩展里。",
+  "description": "工具目录：面向界面的中文名称、简介与标签。工具的实际注册仍在 pi 扩展里，这里只做展示与检索，不改动运行时行为。",
   "tools": [
+    {
+      "id": "read",
+      "name": "读取文件",
+      "summary": "读取工作区内文件内容，支持按行范围分段读取。",
+      "tags": ["文件", "只读"],
+      "category": "内置",
+      "scope": "both",
+      "availability": { "kind": "always" }
+    },
+    {
+      "id": "write",
+      "name": "写入文件",
+      "summary": "写入或覆盖工作区文件，用于产出研究记录与代码。",
+      "tags": ["文件", "写入"],
+      "category": "内置",
+      "scope": "both",
+      "availability": { "kind": "always" }
+    },
+    {
+      "id": "edit",
+      "name": "编辑文件",
+      "summary": "对已有文件做精确文本替换，用于小范围修改。",
+      "tags": ["文件", "写入"],
+      "category": "内置",
+      "scope": "both",
+      "availability": { "kind": "always" }
+    },
+    {
+      "id": "bash",
+      "name": "执行命令",
+      "summary": "在工作区内执行 shell 命令；宿主禁用了 Conda、Mamba 与 Git 操作。",
+      "tags": ["命令", "执行"],
+      "category": "内置",
+      "scope": "both",
+      "availability": { "kind": "always" }
+    },
+    {
+      "id": "ls",
+      "name": "查看目录",
+      "summary": "列出工作区目录内容。",
+      "tags": ["文件", "只读"],
+      "category": "内置",
+      "scope": "main",
+      "availability": { "kind": "always" }
+    },
+    {
+      "id": "grep",
+      "name": "搜索内容",
+      "summary": "按正则或字面量搜索文件内容。",
+      "tags": ["文件", "只读"],
+      "category": "内置",
+      "scope": "both",
+      "availability": { "kind": "always" }
+    },
+    {
+      "id": "find",
+      "name": "查找文件",
+      "summary": "按名称模式查找工作区内的文件。",
+      "tags": ["文件", "只读"],
+      "category": "内置",
+      "scope": "both",
+      "availability": { "kind": "always" }
+    },
+    {
+      "id": "research_plan",
+      "name": "创建研究清单",
+      "summary": "为已初始化但还没有模块的研究创建初始清单：模块、目标、阶段技能与验收标准。",
+      "tags": ["研究流程", "计划"],
+      "category": "研究流程",
+      "scope": "main",
+      "availability": { "kind": "path", "path": "package/extensions/researcher/index.ts" }
+    },
+    {
+      "id": "research_checklist",
+      "name": "更新研究清单",
+      "summary": "读取、规划、启动、验收研究阶段，维护 checklist.json 这一控制状态。",
+      "tags": ["研究流程", "验收"],
+      "category": "研究流程",
+      "scope": "main",
+      "availability": { "kind": "path", "path": "package/extensions/researcher/index.ts" }
+    },
+    {
+      "id": "research_job",
+      "name": "管理实验任务",
+      "summary": "启动下载、训练等长时间后台任务并查询状态，不阻塞当前轮次。",
+      "tags": ["研究流程", "后台任务"],
+      "category": "研究流程",
+      "scope": "main",
+      "availability": { "kind": "path", "path": "package/extensions/researcher/index.ts" }
+    },
+    {
+      "id": "research_delegate",
+      "name": "研究子任务",
+      "summary": "把当前阶段交给独立的持久化子会话执行，返回简短交接与本地产物路径。",
+      "tags": ["研究流程", "子任务"],
+      "category": "研究流程",
+      "scope": "main",
+      "availability": { "kind": "path", "path": "package/extensions/researcher/index.ts" }
+    },
+    {
+      "id": "research_finish",
+      "name": "提交子任务交接",
+      "summary": "子会话专用：提交最终交接（状态、摘要、产物、证据、未决问题），提交后本轮结束。",
+      "tags": ["研究流程", "子任务"],
+      "category": "研究流程",
+      "scope": "child",
+      "availability": { "kind": "path", "path": "package/extensions/researcher/index.ts" }
+    },
+    {
+      "id": "engine_start",
+      "name": "实验执行",
+      "summary": "按 method.md 生成可执行计划并逐步运行，保留已完成步骤，可续跑。",
+      "tags": ["实验执行", "自动化"],
+      "category": "实验执行",
+      "scope": "child",
+      "availability": { "kind": "path", "path": "package/extensions/engine/index.ts" }
+    },
+    {
+      "id": "engine_status",
+      "name": "查看实验进度",
+      "summary": "查看当前 engine 运行的阶段、步骤与错误。",
+      "tags": ["实验执行", "只读"],
+      "category": "实验执行",
+      "scope": "child",
+      "availability": { "kind": "path", "path": "package/extensions/engine/index.ts" }
+    },
+    {
+      "id": "engine_abort",
+      "name": "中止实验",
+      "summary": "取消当前 engine 运行并保留已有产物与日志。",
+      "tags": ["实验执行", "控制"],
+      "category": "实验执行",
+      "scope": "child",
+      "availability": { "kind": "path", "path": "package/extensions/engine/index.ts" }
+    },
     {
       "id": "fds_simulate",
       "name": "火灾仿真",
@@ -10,6 +145,123 @@
       "category": "科学计算",
       "scope": "both",
       "availability": { "kind": "fds" }
+    },
+    {
+      "id": "academic_search",
+      "name": "文献检索",
+      "summary": "跨 arXiv、Crossref、OpenAlex、PubMed 等来源检索学术文献并去重。",
+      "tags": ["文献", "检索"],
+      "category": "文献检索",
+      "scope": "both",
+      "availability": { "kind": "plugin", "package": "@duskmoon/pi-academic-search" }
+    },
+    {
+      "id": "paper_lookup",
+      "name": "核对论文",
+      "summary": "按 DOI 或来源 ID 查找论文元数据与摘要。",
+      "tags": ["文献", "只读"],
+      "category": "文献检索",
+      "scope": "both",
+      "availability": { "kind": "plugin", "package": "@duskmoon/pi-academic-search" }
+    },
+    {
+      "id": "paper_citations",
+      "name": "检索引用",
+      "summary": "追踪论文的参考文献与被引关系。",
+      "tags": ["文献", "检索"],
+      "category": "文献检索",
+      "scope": "both",
+      "availability": { "kind": "plugin", "package": "@duskmoon/pi-academic-search" }
+    },
+    {
+      "id": "download_pdf",
+      "name": "下载论文",
+      "summary": "在指定任务目录内下载论文 PDF，供后续精读与引用。",
+      "tags": ["文献", "下载"],
+      "category": "文献检索",
+      "scope": "both",
+      "availability": { "kind": "plugin", "package": "@duskmoon/pi-academic-search" }
+    },
+    {
+      "id": "fetch_arxiv",
+      "name": "读取 arXiv 论文",
+      "summary": "读取 arXiv 论文的元数据与正文；子会话中需使用项目内适配器。",
+      "tags": ["文献", "只读"],
+      "category": "文献检索",
+      "scope": "both",
+      "availability": { "kind": "plugin", "package": "pi-arxivist" }
+    },
+    {
+      "id": "web_search",
+      "name": "网页搜索",
+      "summary": "通过已配置的搜索提供方检索网页，返回可继续抓取的条目。",
+      "tags": ["网页", "检索"],
+      "category": "网页检索",
+      "scope": "both",
+      "availability": { "kind": "plugin", "package": "pi-web-access" }
+    },
+    {
+      "id": "fetch_content",
+      "name": "读取网页",
+      "summary": "抓取网页并转换为可读文本，可跟随链接继续读取。",
+      "tags": ["网页", "只读"],
+      "category": "网页检索",
+      "scope": "both",
+      "availability": { "kind": "plugin", "package": "pi-web-access" }
+    },
+    {
+      "id": "get_search_content",
+      "name": "读取检索内容",
+      "summary": "读取此前检索结果的具体内容，避免重复抓取。",
+      "tags": ["网页", "只读"],
+      "category": "网页检索",
+      "scope": "both",
+      "availability": { "kind": "plugin", "package": "pi-web-access" }
+    },
+    {
+      "id": "subagent",
+      "name": "研究子任务",
+      "summary": "启动或管理子代理，可异步执行并回传结果。",
+      "tags": ["子任务", "协作"],
+      "category": "协作",
+      "scope": "main",
+      "availability": { "kind": "plugin", "package": "pi-subagents" }
+    },
+    {
+      "id": "ask_user",
+      "name": "等待你的决定",
+      "summary": "向用户提出选择项并等待回答，用于需要人判断的分叉。",
+      "tags": ["交互"],
+      "category": "协作",
+      "scope": "both",
+      "availability": { "kind": "plugin", "package": "pi-ask-user" }
+    },
+    {
+      "id": "presentation_list",
+      "name": "浏览研究材料",
+      "summary": "列出可用于研究展板的材料文件，支持关键词过滤与分页。",
+      "tags": ["展示", "只读"],
+      "category": "研究展示",
+      "scope": "child",
+      "availability": { "kind": "path", "path": "package/extensions/presentation/index.ts" }
+    },
+    {
+      "id": "presentation_read",
+      "name": "读取研究材料",
+      "summary": "读取展板所需的材料内容，并记录证据指纹。",
+      "tags": ["展示", "只读"],
+      "category": "研究展示",
+      "scope": "child",
+      "availability": { "kind": "path", "path": "package/extensions/presentation/index.ts" }
+    },
+    {
+      "id": "presentation_publish",
+      "name": "发布研究展板",
+      "summary": "发布或更新研究展板，写入版本与样式。",
+      "tags": ["展示", "写入"],
+      "category": "研究展示",
+      "scope": "child",
+      "availability": { "kind": "path", "path": "package/extensions/presentation/index.ts" }
     }
   ]
 }

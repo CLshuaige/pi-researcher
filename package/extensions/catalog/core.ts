@@ -204,10 +204,8 @@ export interface SkillCatalog {
 export function validateSkillCatalog(value: unknown): SkillCatalog {
   if (!value || typeof value !== 'object') fail('顶层必须是对象');
   const catalog = value as SkillCatalog;
-  if (!Number.isInteger(catalog.version)) fail('version 必须是整数');
-  // An empty list is valid: the catalog only registers skills added on top of the stock ones.
-  if (!Array.isArray(catalog.skills)) fail('skills 必须是数组');
-  if (catalog.skills.length) validateCatalog({ version: catalog.version, tools: catalog.skills });
+  if (!Array.isArray(catalog.skills) || !catalog.skills.length) fail('skills 必须是非空数组');
+  validateCatalog({ version: catalog.version, tools: catalog.skills });
   return catalog;
 }
 

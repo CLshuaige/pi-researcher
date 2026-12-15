@@ -9,7 +9,6 @@ import {
   readSkillCatalog,
   readToolCatalog,
   validateCatalog,
-  validateSkillCatalog,
   type ToolEntry,
 } from '../server/tool-catalog.ts';
 
@@ -33,50 +32,38 @@ const fixture: ToolEntry[] = [
   tool('epsilon', '读取文件', ['文件'], '内置'),
 ];
 
-const STOCK_TOOL_IDS = [
-  'read', 'write', 'edit', 'bash', 'ls', 'grep', 'find',
-  'research_plan', 'research_checklist', 'research_job', 'research_delegate', 'research_finish',
-  'engine_start', 'engine_status', 'engine_abort',
-  'academic_search', 'paper_lookup', 'paper_citations', 'download_pdf', 'fetch_arxiv',
-  'web_search', 'fetch_content', 'get_search_content', 'subagent', 'ask_user',
-  'presentation_list', 'presentation_read', 'presentation_publish',
-];
-
-test('the shipped catalog registers only newly added tools (currently FDS)', async () => {
+test('the shipped catalog is valid and covers the FDS tool', async () => {
   const catalog = await readToolCatalog(root);
+  assert.ok(catalog.tools.length >= 20);
   const ids = catalog.tools.map((entry) => entry.id);
   assert.ok(ids.includes('fds_simulate'));
-  for (const stock of STOCK_TOOL_IDS) {
-    assert.ok(!ids.includes(stock), `原有工具不应出现在新增目录里：${stock}`);
-  }
+  assert.ok(ids.includes('bash'));
   for (const entry of catalog.tools) {
     assert.ok(entry.name.trim(), `${entry.id} 缺少中文名称`);
     assert.ok(entry.summary.trim(), `${entry.id} 缺少简介`);
     assert.ok(entry.tags.length, `${entry.id} 缺少标签`);
-    assert.ok(entry.availability && entry.availability.kind !== 'always', `${entry.id} 应声明可用性检查`);
   }
 });
 
-test('the shipped skill catalog lists only newly added skills, never the stock stages', async () => {
+test('the shipped skill catalog lists the seven stage skills', async () => {
   const catalog = await readSkillCatalog(root);
-  assert.ok(Array.isArray(catalog.skills));
-  const stock = [
-    'research-task', 'research-literature', 'research-hypothesis', 'research-method',
-    'research-experiment', 'research-report', 'research-review',
-  ];
+  assert.deepEqual(
+    catalog.skills.map((skill) => skill.id),
+    [
+      'research-task',
+      'research-literature',
+      'research-hypothesis',
+      'research-method',
+      'research-experiment',
+      'research-report',
+      'research-review',
+    ],
+  );
   for (const skill of catalog.skills) {
-    assert.ok(!stock.includes(skill.id), `原有技能不应出现在新增目录里：${skill.id}`);
     assert.ok(skill.name.trim(), `${skill.id} 缺少中文名称`);
     assert.ok(skill.tags.length, `${skill.id} 缺少标签`);
+    assert.ok(skill.availability?.path?.endsWith(`package/skills/${skill.id}/SKILL.md`));
   }
-});
-
-test('an empty skill catalog is valid and still rejects duplicate entries', () => {
-  assert.deepEqual(validateSkillCatalog({ version: 1, skills: [] }).skills, []);
-  assert.throws(
-    () => validateSkillCatalog({ version: 1, skills: [tool('a', 'A', ['x']), tool('a', 'B', ['y'])] }),
-    /重复/,
-  );
 });
 
 test('duplicate ids and empty tags are rejected', () => {
