@@ -4,6 +4,7 @@ import { SettingsDialog } from './SettingsDialog';
 import {
   Plus,
   PanelLeftClose,
+  LayoutGrid,
   House,
   History,
   FlaskConical,
@@ -162,6 +163,8 @@ export function Sidebar({
   onNew,
   creating,
   onCollapse,
+  onOpenLibrary,
+  libraryDisabled,
   onRename,
   onDelete,
   onOpenSettings,
@@ -174,6 +177,8 @@ export function Sidebar({
   onNew: () => void;
   creating: boolean;
   onCollapse: () => void;
+  onOpenLibrary: () => void;
+  libraryDisabled: boolean;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onOpenSettings: () => void;
@@ -218,6 +223,9 @@ export function Sidebar({
         <button className="nav-item" onClick={onNew} disabled={creating}>
           <House size={18} />
           首页
+        </button>
+        <button className="nav-item" disabled={libraryDisabled} onClick={onOpenLibrary}>
+          <LayoutGrid size={18} /> 专家 · 技能 · 连接器
         </button>
         <button
           className="nav-item active"

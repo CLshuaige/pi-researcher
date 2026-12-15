@@ -33,7 +33,6 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { useStickToBottom } from 'use-stick-to-bottom';
-import { SkillBox } from './SkillBox';
 import heroBg from '../assets/hero-bg.png';
 import { ToolStep, CommandGroup, groupAdjacentCommands, type ResolveToolFile } from './ToolStep';
 import { Composer } from './Composer';
@@ -205,6 +204,8 @@ function UserMessage({
 }
 export function Conversation({
   session: s,
+  libraryOpen,
+  onLibraryChange,
   messageJump,
   connected,
   onSend,
@@ -219,6 +220,8 @@ export function Conversation({
   resolveToolFile,
   reportError,
 }: {
+  libraryOpen: boolean;
+  onLibraryChange: (open: boolean) => void;
   session: ResearchSession;
   messageJump?: { messageId: string; sequence: number };
   connected: boolean;
@@ -331,6 +334,8 @@ export function Conversation({
         />
       )}
       <Composer
+        libraryOpen={libraryOpen}
+        onLibraryChange={onLibraryChange}
         sessionId={s.id}
         researchEnabled={s.researchEnabled}
         onResearchChange={onResearchChange}
@@ -487,7 +492,6 @@ export function Conversation({
           <div className="empty-hero" aria-hidden="true">
             <img src={heroBg} alt="" />
           </div>
-          {s.researchEnabled && <SkillBox />}
         </div>
       ) : (
         <>

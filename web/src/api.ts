@@ -48,15 +48,31 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
       ...options?.headers,
     },
   });
-  const data = await response.json().catch(() => ({}));
+  const data = await response.json().catch(() => {
+    if (response.ok) throw new Error('接口没有返回有效的 JSON 响应');
+    return null;
+  });
   if (!response.ok)
-    throw Object.assign(new Error(data.error || `请求失败（${response.status}）`), {
+    throw Object.assign(new Error(data?.error || `请求失败（${response.status}）`), {
       status: response.status,
     });
   return data as T;
 }
 const post = <T>(path: string, body = {}) =>
   request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+async function requestUserSettings(options?: RequestInit): Promise<UserSettings> {
+  const settings = await request<UserSettings | null>('/settings/user', options);
+  const theme = settings?.general?.theme;
+  if (
+    typeof settings?.profile?.name !== 'string' ||
+    typeof settings.profile.avatar !== 'string' ||
+    (theme !== 'light' && theme !== 'dark' && theme !== 'system') ||
+    !Array.isArray(settings.providers)
+  ) {
+    throw new Error('用户设置响应格式无效');
+  }
+  return settings;
+}
 export const api = {
   researchExamples: () => request<ResearchExamples>('/research-examples'),
   presentation: (id: string) => request<PresentationState>(`/sessions/${id}/presentation`),
@@ -68,12 +84,12 @@ export const api = {
     request<{ html: string; token: string; digest: string; sources: PresentationSource[] }>(
       `/sessions/${id}/presentation/${stage}?${new URLSearchParams({ ...(version ? { version } : {}), ...(preview ? { preview: '1' } : {}) })}`,
     ),
-  userSettings: () => request<UserSettings>('/settings/user'),
+  userSettings: () => requestUserSettings(),
   saveUserSettings: (settings: {
     profile: UserSettings['profile'];
     general: UserSettings['general'];
     apiKeys: Record<string, string>;
-  }) => request<UserSettings>('/settings/user', { method: 'PUT', body: JSON.stringify(settings) }),
+  }) => requestUserSettings({ method: 'PUT', body: JSON.stringify(settings) }),
   health: () => request<Health>('/health'),
   sessions: () => request<SessionSummary[]>('/sessions'),
   session: (id: string) => request<ResearchSession>(`/sessions/${id}`),

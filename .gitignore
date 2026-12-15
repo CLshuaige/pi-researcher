@@ -20,7 +20,7 @@ __pycache__/
 **/tests/
 
 ResearchClawBench
-# Track the Web workflow switch regressions; other local test fixtures stay ignored.
+# Track Web regression tests explicitly; other local test fixtures stay ignored.
 !/web/tests/
 /web/tests/*
 !/web/tests/research-mode.test.ts
@@ -28,6 +28,8 @@ ResearchClawBench
 !/web/tests/research-mode.fixture.ts
 !/web/tests/research-mode-integration.spec.ts
 !/web/tests/tool-catalog.test.ts
+!/web/tests/capability-library.spec.ts
+!/web/tests/startup-settings.spec.ts
 
 # Track the FDS tool contract (Windows/Linux parity); other package fixtures stay ignored.
 !/package/tests/

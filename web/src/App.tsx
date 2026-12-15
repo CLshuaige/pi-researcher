@@ -114,6 +114,7 @@ export default function App() {
   const hasFile = (path: string) => files.has(path);
   const [loggedOut, setLoggedOut] = useState(false);
   const [error, setError] = useState('');
+  const [librarySession, setLibrarySession] = useState<string>();
   const [sidebar, setSidebar] = useState(() => window.innerWidth > 860);
   const [flowOpen, setShowFlow] = useState(false);
   const [showArtifacts, setShowArtifacts] = useState(false);
@@ -584,6 +585,11 @@ export default function App() {
         onSelect={select}
         onNew={() => void newResearch()}
         creating={creating}
+        libraryDisabled={!session || creating || !connected}
+        onOpenLibrary={() => {
+          setLibrarySession(session?.id);
+          if (window.innerWidth <= 860) setSidebar(false);
+        }}
         onCollapse={() => setSidebar(false)}
         onRename={(id, title) => void act(() => api.rename(id, title))}
         onDelete={(id) => void handleDelete(id)}
@@ -718,6 +724,8 @@ export default function App() {
         <Conversation
           key={session.id}
           session={session}
+          libraryOpen={librarySession === session.id}
+          onLibraryChange={open => setLibrarySession(open ? session.id : undefined)}
           messageJump={messageJump?.sessionId === session.id ? messageJump : undefined}
           connected={connected && !creating}
           onResearchChange={(enabled) => act(() => api.setResearchEnabled(session.id, enabled))}

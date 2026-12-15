@@ -1,74 +1,33 @@
 import { Button } from './ui/Button';
 import { FileIcon } from './FileIcon';
-import { api } from '../api';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment } from 'react';
-import { Pause, Square, Plus, X, LoaderCircle, Quote, Shield, ShieldCheck } from 'lucide-react';
+import { api, type CatalogEntry } from '../api';
+import { capabilities, type Capability } from '../lib/capabilities';
+import { CapabilityLibrary } from './CapabilityLibrary';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  Fragment,
+} from 'react';
+import {
+  LayoutGrid,
+  Pause,
+  Square,
+  Plus,
+  X,
+  LoaderCircle,
+  Quote,
+  Shield,
+  ShieldCheck,
+} from 'lucide-react';
 import type { Attachment, MessageQuote, RunStatus } from '../../shared/types';
 
-/** One entry in the composer palette: research skills and tools share it. */
-type PaletteKind = 'skill' | 'tool';
-interface PaletteEntry {
-  key: string;
-  kind: PaletteKind;
-  label: string;
-  hint: string;
-  /** Text inserted into the composer when picked; absent means the entry is unavailable. */
-  insert?: string;
-  unavailable?: boolean;
-  reason?: string;
-  search: string;
-}
-
-/** Internal workflow tools stay out of the palette: users drive research through skills. */
-const HIDDEN_TOOL_CATEGORY = '研究流程';
-
-const SECTION_TITLES: Record<PaletteKind, string> = {
-  skill: '技能',
-  tool: '工具',
-};
-
-type CatalogEntry = {
-  id: string;
-  name: string;
-  summary: string;
-  tags: string[];
-  category?: string;
-  scope?: string;
-  available: boolean;
-  reason?: string;
-};
-
-function skillEntry(skill: CatalogEntry): PaletteEntry {
-  return {
-    key: `skill:${skill.id}`,
-    kind: 'skill',
-    label: skill.name,
-    hint: skill.available ? skill.summary : `${skill.summary}（不可用：${skill.reason ?? '未安装'}）`,
-    insert: skill.available ? `请按「${skill.name}」技能开展研究：` : undefined,
-    unavailable: !skill.available,
-    reason: skill.reason,
-    search: `${skill.id} ${skill.name} ${skill.summary} ${skill.tags.join(' ')}`.toLowerCase(),
-  };
-}
-
-function toolEntry(tool: CatalogEntry): PaletteEntry {
-  const scopeNote = tool.scope === 'child' ? '仅研究子任务内可用' : '';
-  const details = [tool.id, ...tool.tags].join(' · ');
-  return {
-    key: `tool:${tool.id}`,
-    kind: 'tool',
-    label: tool.name,
-    hint: tool.available
-      ? `${details}${scopeNote ? ` · ${scopeNote}` : ''}`
-      : `${details} · 不可用：${tool.reason ?? '未安装'}`,
-    insert: tool.available ? `请使用「${tool.name}」(${tool.id}) 完成：` : undefined,
-    unavailable: !tool.available,
-    reason: tool.reason,
-    search: `${tool.id} ${tool.name} ${tool.summary} ${tool.tags.join(' ')}`.toLowerCase(),
-  };
-}
-
 export function Composer({
+  libraryOpen,
+  onLibraryChange,
   sessionId,
   researchEnabled,
   onResearchChange,
@@ -90,6 +49,8 @@ export function Composer({
   reportError,
   onPreviewFile,
 }: {
+  libraryOpen: boolean;
+  onLibraryChange: (open: boolean) => void;
   sessionId: string;
   researchEnabled: boolean;
   onResearchChange: (enabled: boolean) => Promise<void>;
@@ -135,20 +96,34 @@ export function Composer({
     skills: [],
     tools: [],
   });
-  // Loaded once: commands work immediately, skills and tools appear when the catalog answers.
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [catalogState, setCatalogState] = useState<'loading' | 'ready' | 'error'>('loading');
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([api.tools({ pageSize: 100 }), api.skills()])
+    async function loadTools() {
+      const first = await api.tools({ pageSize: 100 });
+      const tools = [...first.items];
+      for (let page = 2; page <= first.pages; page++) {
+        if (cancelled) break;
+        tools.push(...(await api.tools({ page, pageSize: 100 })).items);
+      }
+      return tools;
+    }
+    setCatalogState('loading');
+    void Promise.all([loadTools(), api.skills()])
       .then(([tools, skills]) => {
-        if (!cancelled) setCatalog({ tools: tools.items, skills: skills.items });
+        if (!cancelled) {
+          setCatalog({ tools, skills: skills.items });
+          setCatalogState('ready');
+        }
       })
       .catch(() => {
-        /* commands alone still work */
+        if (!cancelled) setCatalogState('error');
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadAttempt]);
   useEffect(() => {
     if (!draft) {
       try {
@@ -259,31 +234,26 @@ export function Composer({
   const hasQuotes = (quotes?.length ?? 0) > 0;
   // The menu opens only while the first token is still being typed: "/" then letters,
   // no space yet. Once arguments follow, Enter sends as usual.
-  const palette = useMemo<PaletteEntry[]>(
-    () => [
-      ...catalog.skills.map(skillEntry),
-      ...catalog.tools
-        // Child-only tools and workflow plumbing (research_plan/checklist/job/delegate)
-        // are driven by the research flow, not picked by hand here.
-        .filter((tool) => tool.scope !== 'child' && tool.category !== HIDDEN_TOOL_CATEGORY)
-        .map(toolEntry)
-        .sort((a, b) => Number(a.unavailable ?? false) - Number(b.unavailable ?? false)),
-    ],
-    [catalog],
-  );
+  const entries = useMemo(() => capabilities(catalog.skills, catalog.tools), [catalog]);
+  const palette = useMemo(() => entries.filter((e) => e.shelf !== 'expert'), [entries]);
   const paletteQuery =
-    text.startsWith('/') && !text.includes('\n') && !/\s/.test(text) ? text.slice(1).toLowerCase() : null;
+    text.startsWith('/') && !text.includes('\n') && !/\s/.test(text)
+      ? text.slice(1).toLowerCase()
+      : null;
   const paletteMatches =
     paletteQuery === null ? [] : palette.filter((entry) => entry.search.includes(paletteQuery));
   const paletteOpen = paletteQuery !== null && !commandDismissed && paletteMatches.length > 0;
   const activeEntry = Math.min(commandIndex, Math.max(0, paletteMatches.length - 1));
 
-  function applyEntry(entry: PaletteEntry) {
-    if (entry.unavailable || !entry.insert) {
-      reportError(`${entry.label} 当前不可用：${entry.reason ?? '未安装或缺少运行时'}`);
+  function applyEntry(entry: Capability, fromLibrary = false) {
+    if (!entry.available) {
+      reportError(`${entry.name} 当前不可用：${entry.reason ?? '未安装或缺少运行时'}`);
       return;
     }
-    setText(entry.insert);
+    setText((previous) =>
+      fromLibrary && previous ? `${entry.prompt}\n${previous}` : entry.prompt,
+    );
+    if (fromLibrary) onLibraryChange(false);
     setCommandDismissed(true);
     setCommandIndex(0);
     input.current?.focus();
@@ -354,6 +324,19 @@ export function Composer({
   const isMultiline = text.includes('\n') || text.length > 40;
   return (
     <div className="composer-area" ref={editorRoot}>
+      {libraryOpen && (
+        <CapabilityLibrary
+          entries={entries}
+          loading={catalogState === 'loading'}
+          error={catalogState === 'error'}
+          retry={() => setLoadAttempt((n) => n + 1)}
+          onClose={() => onLibraryChange(false)}
+          onPick={(entry) => applyEntry(entry, true)}
+          input={input.current}
+          researchEnabled={researchEnabled}
+          locked={busy || uploading || !connected}
+        />
+      )}
       <form
         className="composer-row"
         onSubmit={(event) => {
@@ -433,16 +416,20 @@ export function Composer({
             <div className="composer-command-menu" role="listbox" aria-label="技能与工具">
               {paletteMatches.map((entry, index) => (
                 <Fragment key={entry.key}>
-                  {(index === 0 || paletteMatches[index - 1].kind !== entry.kind) && (
-                    <div className="composer-command-section">{SECTION_TITLES[entry.kind]}</div>
+                  {(index === 0 ||
+                    (paletteMatches[index - 1].shelf === 'skill') !==
+                      (entry.shelf === 'skill')) && (
+                    <div className="composer-command-section">
+                      {entry.shelf === 'skill' ? '技能' : '工具'}
+                    </div>
                   )}
                   <button
                     type="button"
                     role="option"
                     aria-selected={index === activeEntry}
-                    aria-disabled={entry.unavailable || undefined}
+                    aria-disabled={!entry.available || undefined}
                     className={`composer-command-item${index === activeEntry ? ' active' : ''}${
-                      entry.unavailable ? ' unavailable' : ''
+                      !entry.available ? ' unavailable' : ''
                     }`}
                     onMouseEnter={() => setCommandIndex(index)}
                     onMouseDown={(event) => {
@@ -450,9 +437,14 @@ export function Composer({
                       applyEntry(entry);
                     }}
                   >
-                    <span className="composer-command-usage">{entry.label}</span>
-                    <span className="composer-command-hint">{entry.hint}</span>
-                    {entry.unavailable && (
+                    <span className="composer-command-usage">{entry.name}</span>
+                    <span className="composer-command-hint">
+                      {entry.shelf === 'skill'
+                        ? entry.summary
+                        : [entry.id, ...entry.tags].join(' · ')}
+                      {!entry.available && ` · ${entry.reason ?? '未安装'}`}
+                    </span>
+                    {!entry.available && (
                       <span className="composer-command-state" title={entry.reason}>
                         不可用
                       </span>
@@ -584,6 +576,16 @@ export function Composer({
                 )}
               </button>
             )}
+            <button
+              type="button"
+              className="mode-toggle"
+              aria-label="浏览能力卡片"
+              title="浏览专家、技能与工具"
+              disabled={busy || uploading || !connected}
+              onClick={() => onLibraryChange(true)}
+            >
+              <LayoutGrid size={18} />
+            </button>
             <div className="composer-spacer" />
             <Button
               type="submit"
