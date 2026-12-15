@@ -6,7 +6,6 @@ import {
   MAX_PAGE_SIZE,
   parseTags,
   queryAdditions,
-  queryAddedSkills,
   queryTools,
   readSkillCatalog,
   readToolCatalog,
@@ -146,17 +145,16 @@ test('additions only return capabilities flagged added=true', async () => {
     { name: 'tool', count: 13 },
     { name: 'skill', count: 1 },
   ]);
-});
-
-test('the skills listing returns only newly added skills', async () => {
-  const catalog = await readSkillCatalog(root);
-  const page = queryAddedSkills(catalog.skills, { root });
-  assert.deepEqual(page.items.map((item) => `${item.kind}:${item.id}`), ['skill:slides']);
-  assert.equal(page.total, 1);
-  assert.equal(page.items[0].name, '演示文稿设计');
-  assert.deepEqual(queryAddedSkills(catalog.skills, { q: 'PPT' }).items.map((item) => item.id), ['slides']);
-  assert.equal(queryAddedSkills(catalog.skills, { q: '任务解析' }).total, 0);
-  assert.equal(queryAddedSkills(catalog.skills, { tags: ['版式'] }).total, 1);
+  // The mixed list carries the same fields and the added marker for both kinds.
+  const skill = page.items.find((item) => item.kind === 'skill')!;
+  assert.equal(skill.id, 'slides');
+  assert.equal(skill.name, '演示文稿设计');
+  assert.ok(skill.summary.trim().length > 0);
+  assert.deepEqual(skill.tags, ['演示', 'PPT', '版式', '叙事']);
+  assert.equal(skill.added, true);
+  assert.equal(skill.available, true);
+  for (const item of page.items) assert.equal(item.added, true);
+  assert.deepEqual(page.items.filter((item) => item.kind === 'skill').length, 1);
 });
 
 test('additions mix tools and skills, filter by kind, tag and text, and paginate', () => {

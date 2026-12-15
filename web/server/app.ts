@@ -30,7 +30,7 @@ import {
   hasWorkspaceOverride,
   type ConfigKey,
 } from './config.ts';
-import { parseTags, queryAdditions, queryAddedSkills, queryTools, readToolCatalog } from './tool-catalog.ts';
+import { parseTags, queryAdditions, queryTools, readToolCatalog } from './tool-catalog.ts';
 import { readSkillCatalog } from '../../package/extensions/catalog/core.ts';
 import { ensureToolEnv, findManifestsSync, toolEnvStatus } from '../../package/extensions/shared/tool-env.ts';
 
@@ -141,25 +141,8 @@ export async function createApp(root: string, dataDir: string) {
       res.status(500).json({ error: readableError(error) });
     }
   });
-  // 新增技能目录：只返回本分支新增的 skill（added=true），支持分页、模糊搜索与标签筛选。
-  app.get(`${API_PREFIX}/skills`, async (req, res) => {
-    try {
-      const catalog = await readSkillCatalog(root);
-      res.set('Cache-Control', 'no-store').json(
-        queryAddedSkills(catalog.skills, {
-          q: typeof req.query.q === 'string' ? req.query.q : '',
-          tags: parseTags(req.query.tag),
-          category: typeof req.query.category === 'string' ? req.query.category : undefined,
-          page: req.query.page,
-          pageSize: req.query.pageSize,
-          root,
-        }),
-      );
-    } catch (error) {
-      res.status(500).json({ error: readableError(error) });
-    }
-  });
-  // 新增能力目录：只返回本分支新增的 skill 与 tool（目录里 added=true 的条目），独立于全量 /tools、/skills。
+  // 新增能力目录：只返回本分支新增的 skill 与 tool（目录里 added=true 的条目），
+  // 混在一个分页列表里返回（kind 区分 tool / skill），独立于全量 /tools。
   app.get(`${API_PREFIX}/additions`, async (req, res) => {
     try {
       const [tools, skills] = await Promise.all([readToolCatalog(root), readSkillCatalog(root)]);
