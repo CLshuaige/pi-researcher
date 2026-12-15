@@ -241,7 +241,16 @@ export class PiBridge {
     await mkdir(join(cwd, '.pi'), { recursive: true });
     const agentDir = resolve(process.env.PI_CODING_AGENT_DIR || join(this.root, '.pi/agent'));
     const settingsManager = SettingsManager.create(cwd, agentDir);
-    const extensionPaths = s.researchEnabled ? await this.prepareResearchResources(cwd, settingsManager) : [];
+    // Newly added capabilities (fds / docs / catalog) load in both modes so their tools are
+    // available whether the research workflow is on or off. Research-only extensions and
+    // skills still load only when research is enabled.
+    const extensionPaths = s.researchEnabled
+      ? await this.prepareResearchResources(cwd, settingsManager)
+      : [
+          join(this.root, 'package/extensions/fds/index.ts'),
+          join(this.root, 'package/extensions/docs/index.ts'),
+          join(this.root, 'package/extensions/catalog/index.ts'),
+        ].filter((path) => existsSync(path));
     const loader = new DefaultResourceLoader({
       cwd,
       agentDir,
@@ -302,13 +311,14 @@ export class PiBridge {
     if (s.researchEnabled && s.resumeOnRestart)
       manager.appendCustomEntry('research-host-resume', { pending: true });
     // Pi replays tool removals from the transcript. A plain turn removes the
-    // workflow tools there; re-enable only default-active declarations from the
-    // loaded extensions, leaving Pi's built-in tool selection intact.
-    const workflowTools = s.researchEnabled ? extensions.flatMap(({ tools }) =>
+    // extension tools there; re-enable only default-active declarations from the
+    // loaded extensions (in plain mode these are just the newly added tools),
+    // leaving Pi's built-in tool selection intact.
+    const workflowTools = extensions.flatMap(({ tools }) =>
       [...tools.values()].flatMap(({ definition: { name, exposure = 'direct', defaultActive } }) =>
         defaultActive !== false && (exposure === 'direct' || exposure === 'model-only') ? [`+${name}`] : [],
       ),
-    ) : [];
+    );
     const { session } = await createAgentSession({
       ...(workflowTools.length ? { tools: workflowTools } : {}),
       cwd,
