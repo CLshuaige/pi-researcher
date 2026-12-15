@@ -32,6 +32,7 @@ import {
 } from './config.ts';
 import { parseTags, queryAdditions, queryTools, readToolCatalog } from './tool-catalog.ts';
 import { presentEntry, readSkillCatalog } from '../../package/extensions/catalog/core.ts';
+import { ensureToolEnv, findManifestsSync, toolEnvStatus } from '../../package/extensions/shared/tool-env.ts';
 
 const defaultResearchModel = 'blsc/Kimi-K3.1-Pro';
 
@@ -169,6 +170,29 @@ export async function createApp(root: string, dataDir: string) {
           },
         ),
       );
+    } catch (error) {
+      res.status(500).json({ error: readableError(error) });
+    }
+  });
+  // 工具环境：.pi/tool-envs 下各 Python 工具环境的状态与手动安装（首次调用工具时也会自动安装）。
+  app.get(`${API_PREFIX}/tool-envs`, async (_req, res) => {
+    try {
+      const items = findManifestsSync(root).map((manifest) => ({
+        extension: manifest.extension,
+        modules: manifest.modules,
+        ...toolEnvStatus(root, manifest),
+      }));
+      res.set('Cache-Control', 'no-store').json({ items, total: items.length });
+    } catch (error) {
+      res.status(500).json({ error: readableError(error) });
+    }
+  });
+  app.post(`${API_PREFIX}/tool-envs/:env/install`, async (req, res) => {
+    try {
+      const manifest = findManifestsSync(root).find((item) => item.env === req.params.env);
+      if (!manifest) return res.status(404).json({ error: `未知的工具环境：${req.params.env}` });
+      const result = await ensureToolEnv(root, manifest, { force: req.body?.force === true });
+      res.json(result);
     } catch (error) {
       res.status(500).json({ error: readableError(error) });
     }

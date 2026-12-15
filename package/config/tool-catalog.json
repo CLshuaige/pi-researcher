@@ -155,7 +155,7 @@
       "category": "文档处理",
       "scope": "both",
       "added": true,
-      "availability": { "kind": "always" }
+      "availability": { "kind": "tool-env", "env": "docs" }
     },
     {
       "id": "docx_text_extract",
@@ -165,7 +165,7 @@
       "category": "文档处理",
       "scope": "both",
       "added": true,
-      "availability": { "kind": "always" }
+      "availability": { "kind": "tool-env", "env": "docs" }
     },
     {
       "id": "xlsx_to_csv",
@@ -175,7 +175,7 @@
       "category": "文档处理",
       "scope": "both",
       "added": true,
-      "availability": { "kind": "always" }
+      "availability": { "kind": "tool-env", "env": "docs" }
     },
     {
       "id": "markdown_to_html",
@@ -185,7 +185,7 @@
       "category": "文档处理",
       "scope": "both",
       "added": true,
-      "availability": { "kind": "always" }
+      "availability": { "kind": "tool-env", "env": "docs" }
     },
     {
       "id": "html_to_text",
@@ -195,7 +195,7 @@
       "category": "文档处理",
       "scope": "both",
       "added": true,
-      "availability": { "kind": "always" }
+      "availability": { "kind": "tool-env", "env": "docs" }
     },
     {
       "id": "academic_search",
