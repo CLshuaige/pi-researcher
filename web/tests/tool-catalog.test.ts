@@ -122,10 +122,20 @@ test('category filter narrows before text search', () => {
 test('additions only return capabilities flagged added=true', async () => {
   const [tools, skills] = await Promise.all([readToolCatalog(root), readSkillCatalog(root)]);
   const page = queryAdditions({ tools: tools.tools, skills: skills.skills }, { root });
-  assert.deepEqual(page.items.map((item) => `${item.kind}:${item.id}`), ['tool:fds_simulate']);
-  assert.equal(page.total, 1);
+  assert.deepEqual(
+    page.items.map((item) => `${item.kind}:${item.id}`),
+    [
+      'tool:fds_simulate',
+      'tool:pdf_text_extract',
+      'tool:docx_text_extract',
+      'tool:xlsx_to_csv',
+      'tool:markdown_to_html',
+      'tool:html_to_text',
+    ],
+  );
+  assert.equal(page.total, 6);
   assert.equal(page.items[0].name, '火灾仿真');
-  assert.deepEqual(page.kinds, [{ name: 'tool', count: 1 }]);
+  assert.deepEqual(page.kinds, [{ name: 'tool', count: 6 }]);
 });
 
 test('additions mix tools and skills, filter by kind, tag and text, and paginate', () => {

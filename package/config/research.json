@@ -1,12 +1,18 @@
 {
   "childExtensions": [
     "package/extensions/fds/index.ts",
+    "package/extensions/docs/index.ts",
     ".pi/npm/node_modules/pi-web-access/dist/index.js",
     ".pi/npm/node_modules/@duskmoon/pi-academic-search/src/index.ts",
     ".pi/npm/node_modules/pi-arxivist/dist/index.js"
   ],
   "extraTools": [
     "fds_simulate",
+    "pdf_text_extract",
+    "docx_text_extract",
+    "xlsx_to_csv",
+    "markdown_to_html",
+    "html_to_text",
     "web_search",
     "fetch_content",
     "get_search_content",

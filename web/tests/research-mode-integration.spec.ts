@@ -38,10 +38,15 @@ function plain(call: Call) {
   // This isolated Pi agent has its built-in and standalone tools, but no workflow tools in plain chat.
   expect((call.tools || []).map((t) => t.function.name).sort()).toEqual([
     'bash',
+    'docx_text_extract',
     'edit',
     'fds_simulate',
+    'html_to_text',
+    'markdown_to_html',
+    'pdf_text_extract',
     'read',
     'write',
+    'xlsx_to_csv',
   ]);
 }
 function noResearchFiles(s: ResearchSession) {

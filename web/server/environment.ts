@@ -5,7 +5,10 @@ export function workspaceEnvironment(input: NodeJS.ProcessEnv): NodeJS.ProcessEn
   const env = { ...input };
   const inherited = [env.VIRTUAL_ENV, env.CONDA_PREFIX].filter(Boolean) as string[];
   const boundary = sep === '\\' ? '\\\\' : '/';
-  env.PATH = (env.PATH || (sep === '\\' ? '' : '/usr/local/bin:/usr/bin:/bin'))
+  // Windows usually stores PATH as "Path"; a plain-object lookup of env.PATH would miss it
+  // and wipe PATH entirely. Find the key case-insensitively, then normalize to PATH.
+  const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path');
+  env.PATH = (pathKey ? env[pathKey] || (sep === '\\' ? '' : '/usr/local/bin:/usr/bin:/bin') : sep === '\\' ? '' : '/usr/local/bin:/usr/bin:/bin')
     .split(delimiter)
     .filter(
       (entry) =>
@@ -13,6 +16,7 @@ export function workspaceEnvironment(input: NodeJS.ProcessEnv): NodeJS.ProcessEn
         !new RegExp(`(?:^|${boundary})(?:\\.venv|venv|(?:mini|ana)conda\\d*|condabin)(?:${boundary}|$)`, 'i').test(entry),
     )
     .join(delimiter);
+  if (pathKey && pathKey !== 'PATH') delete env[pathKey];
   for (const key of [
     'VIRTUAL_ENV',
     'VIRTUAL_ENV_PROMPT',

@@ -9,6 +9,17 @@ import { ResearchService } from '../server/service.ts';
 import { SessionStore } from '../server/store.ts';
 import { isResearchWaiting } from '../shared/types.ts';
 
+function assertStandaloneTools(active: string[]) {
+  for (const name of [
+    'fds_simulate',
+    'pdf_text_extract',
+    'docx_text_extract',
+    'xlsx_to_csv',
+    'markdown_to_html',
+    'html_to_text',
+  ]) assert.ok(active.includes(name), `Missing standalone tool: ${name}`);
+}
+
 test('plain turns keep their input at the SDK boundary and cannot wake the researcher', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'pi-mode-'));
   const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -37,7 +48,7 @@ test('plain turns keep their input at the SDK boundary and cannot wake the resea
       const live = await ensure(...args);
       if (calls.length === 0) {
         assert.equal(live.session.extensionRunner.getCommand('research'), undefined);
-        assert.ok(live.session.getActiveToolNames().includes('fds_simulate'));
+        assertStandaloneTools(live.session.getActiveToolNames());
         assert.ok(live.session.extensionRunner.getCommand('tools'));
         assert.deepEqual(live.session.resourceLoader.getSkills().skills, []);
         assert.match(live.session.systemPrompt, /Research workflow is off/);
@@ -91,7 +102,7 @@ test('plain turns keep their input at the SDK boundary and cannot wake the resea
   // A normal research send still dispatches the registered slash command.
   const research = await ensure(s);
   assert.notEqual(research.session, live.session);
-  assert.ok(research.session.getActiveToolNames().includes('fds_simulate'));
+  assertStandaloneTools(research.session.getActiveToolNames());
   assert.ok(research.session.extensionRunner.getCommand('research'));
   t.mock.method(
     research.session,
@@ -109,6 +120,6 @@ test('plain turns keep their input at the SDK boundary and cannot wake the resea
   assert.equal(calls.at(-1)?.text, '/research stop');
   const plainAgain = (await ensure(s)).session;
   assert.equal(plainAgain.extensionRunner.getCommand('research'), undefined);
-  assert.ok(plainAgain.getActiveToolNames().includes('fds_simulate'));
+  assertStandaloneTools(plainAgain.getActiveToolNames());
   assert.ok(!plainAgain.getActiveToolNames().includes('research_checklist'));
 });
