@@ -506,8 +506,20 @@ export async function ensureToolEnv(
     const envDir = join(envRoot, manifest.env);
     const venvDir = join(envDir, 'venv');
     mkdirSync(envRoot, { recursive: true });
-    rmSync(envDir, { recursive: true, force: true });
-    mkdirSync(envDir, { recursive: true });
+    // Dependencies changed: keep the existing venv when it is healthy so pip only installs the
+    // delta (already-satisfied shared packages are left untouched instead of reinstalled).
+    const previousEntry = current.envs[manifest.env];
+    const reusable =
+      !options.force &&
+      !!previousEntry &&
+      !previousEntry.aliasOf &&
+      previousEntry.dir === manifest.env &&
+      entryReady(root, previousEntry) &&
+      existsSync(venvDir);
+    if (!reusable) {
+      rmSync(envDir, { recursive: true, force: true });
+      mkdirSync(envDir, { recursive: true });
+    }
     const logPath = join(envDir, 'install.log');
     const logLines: string[] = [];
     const log = (text: string) => {
@@ -518,9 +530,11 @@ export async function ensureToolEnv(
         /* best effort */
       }
     };
-    log(`[${new Date().toISOString()}] env=${manifest.env} base=${base.exe} (${base.version}) key=${key}\n`);
+    log(
+      `[${new Date().toISOString()}] env=${manifest.env} ${reusable ? 'incremental-update' : options.force ? 'force-install' : 'fresh-install'} base=${base.exe} (${base.version}) key=${key}\n`,
+    );
     try {
-      const venvPython = await createVenv(base, venvDir, log);
+      const venvPython = reusable ? interpreterPath(root, previousEntry!) : await createVenv(base, venvDir, log);
       const timeoutMs = options.timeoutMs ?? INSTALL_TIMEOUT_MS;
       const install = await runStreaming(
         venvPython,
