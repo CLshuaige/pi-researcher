@@ -124,6 +124,31 @@ export function Composer({
       cancelled = true;
     };
   }, [loadAttempt]);
+  // The slash menu is branch additions only; it does not depend on the full card library.
+  const [palette, setPalette] = useState<Capability[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    async function loadAdditions() {
+      const first = await api.additions({ pageSize: 100 });
+      const items = [...first.items];
+      for (let page = 2; !cancelled && page <= first.pages; page++) {
+        items.push(...(await api.additions({ page, pageSize: 100 })).items);
+      }
+      if (!cancelled)
+        setPalette(
+          capabilities(
+            items.filter((item) => item.kind === 'skill'),
+            items.filter((item) => item.kind === 'tool'),
+          ).filter((entry) => entry.shelf !== 'expert'),
+        );
+    }
+    void loadAdditions().catch(() => {
+      /* Manual slash commands remain available. */
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   useEffect(() => {
     if (!draft) {
       try {
@@ -235,7 +260,6 @@ export function Composer({
   // The menu opens only while the first token is still being typed: "/" then letters,
   // no space yet. Once arguments follow, Enter sends as usual.
   const entries = useMemo(() => capabilities(catalog.skills, catalog.tools), [catalog]);
-  const palette = useMemo(() => entries.filter((e) => e.shelf !== 'expert'), [entries]);
   const paletteQuery =
     text.startsWith('/') && !text.includes('\n') && !/\s/.test(text)
       ? text.slice(1).toLowerCase()

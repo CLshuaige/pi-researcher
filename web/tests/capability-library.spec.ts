@@ -39,7 +39,7 @@ test('selecting expert, skill and connector cards edits the current draft withou
   expect(h.calls).toHaveLength(0);
 });
 
-test('catalog failure can be retried, unavailable tools show a reason, slash selection still works', async ({
+test('catalog failure can be retried, unavailable tools show a reason, slash menu only shows branch additions', async ({
   page,
   h,
 }) => {
@@ -69,8 +69,9 @@ test('catalog failure can be retried, unavailable tools show a reason, slash sel
   await expect(dialog.getByText('没有匹配的卡片，试试其他关键词。')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(input).toBeFocused();
+  await input.fill('/');
+  await expect(page.getByRole('option', { name: /火灾仿真/ })).toBeVisible();
+  await expect(page.getByRole('option', { name: /方法设计/ })).toHaveCount(0);
   await input.fill('/research-method');
-  await expect(page.getByRole('option', { name: /方法设计/ })).toBeVisible();
-  await input.press('Tab');
-  await expect(input).toHaveValue('请按「方法设计」技能开展研究：');
+  await expect(page.getByRole('listbox', { name: '技能与工具' })).toHaveCount(0);
 });

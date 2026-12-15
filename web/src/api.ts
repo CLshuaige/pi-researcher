@@ -23,6 +23,20 @@ export interface CatalogPage {
   tags: { name: string; count: number }[];
   categories: { name: string; count: number }[];
 }
+/** Entry returned by GET /studioapi/additions: only skills/tools added on this branch. */
+export interface AdditionEntry extends CatalogEntry {
+  kind: 'tool' | 'skill';
+}
+export interface AdditionPage {
+  items: AdditionEntry[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pages: number;
+  tags: { name: string; count: number }[];
+  categories: { name: string; count: number }[];
+  kinds: { name: string; count: number }[];
+}
 import type {
   PresentationState,
   ResearchExamples,
@@ -72,6 +86,17 @@ async function requestUserSettings(options?: RequestInit): Promise<UserSettings>
     throw new Error('用户设置响应格式无效');
   }
   return settings;
+}
+
+type CatalogQuery = { q?: string; tags?: string[]; category?: string; page?: number; pageSize?: number };
+function catalogQuery(params: CatalogQuery): string {
+  const search = new URLSearchParams();
+  if (params.q) search.set('q', params.q);
+  if (params.category) search.set('category', params.category);
+  if (params.page) search.set('page', String(params.page));
+  if (params.pageSize) search.set('pageSize', String(params.pageSize));
+  for (const tag of params.tags ?? []) search.append('tag', tag);
+  return search.toString();
 }
 export const api = {
   researchExamples: () => request<ResearchExamples>('/research-examples'),
@@ -131,17 +156,17 @@ export const api = {
     post<ResearchSession>(`/sessions/${id}/commands`, { command }),
   slash: (id: string, command: string) =>
     post<ResearchSession>(`/sessions/${id}/slash`, { command }),
-  tools: (params: { q?: string; tags?: string[]; category?: string; page?: number; pageSize?: number } = {}) => {
-    const search = new URLSearchParams();
-    if (params.q) search.set('q', params.q);
-    if (params.category) search.set('category', params.category);
-    if (params.page) search.set('page', String(params.page));
-    if (params.pageSize) search.set('pageSize', String(params.pageSize));
-    for (const tag of params.tags ?? []) search.append('tag', tag);
-    const query = search.toString();
+  tools: (params: CatalogQuery = {}) => {
+    const query = catalogQuery(params);
     return request<CatalogPage>(`/tools${query ? `?${query}` : ''}`);
   },
   skills: () => request<{ items: CatalogEntry[]; total: number }>('/skills'),
+  /** New capabilities added on this branch (skills + tools); the full lists stay on /tools and /skills. */
+  additions: (params: CatalogQuery & { kind?: 'tool' | 'skill' } = {}) => {
+    const search = catalogQuery(params);
+    const query = params.kind ? `${search ? `${search}&` : ''}kind=${params.kind}` : search;
+    return request<AdditionPage>(`/additions${query ? `?${query}` : ''}`);
+  },
   stop: (id: string) => post<ResearchSession>(`/sessions/${id}/stop`),
   edit: (id: string, messageId: string, text: string, researchEnabled?: boolean) =>
     post<ResearchSession>(`/sessions/${id}/messages/${messageId}/edit`, { text, researchEnabled }),
