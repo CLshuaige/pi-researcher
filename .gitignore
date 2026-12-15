@@ -30,6 +30,7 @@ ResearchClawBench
 !/web/tests/tool-catalog.test.ts
 !/web/tests/capability-library.spec.ts
 !/web/tests/startup-settings.spec.ts
+!/web/tests/markdown-files.spec.ts
 
 # Track the FDS tool contract (Windows/Linux parity); other package fixtures stay ignored.
 !/package/tests/

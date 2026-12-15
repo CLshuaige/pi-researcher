@@ -84,7 +84,7 @@ async function harness() {
   const root = await mkdtemp(join(tmpdir(), 'pi-mode-wire-'));
   const calls: Call[] = [];
   type Args = Record<string, unknown> | ((call: Call) => Record<string, unknown>);
-  const actions: ('hold' | { name: string; args: Args })[] = [];
+  const actions: ('hold' | { text: string } | { name: string; args: Args })[] = [];
   let pending: (() => void) | undefined;
   let dropped = 0;
   const model = createServer(async (req, res) => {
@@ -121,7 +121,7 @@ async function harness() {
     chunk(res, { role: 'assistant', content: '' });
     const action = actions.shift();
     const finish = () => {
-      if (action && action !== 'hold') {
+      if (action && action !== 'hold' && 'name' in action) {
         chunk(res, {
           tool_calls: [
             {
@@ -139,7 +139,7 @@ async function harness() {
         });
         chunk(res, {}, 'tool_calls');
       } else {
-        chunk(res, { content: `本地回执 ${n}` });
+        chunk(res, { content: action && action !== 'hold' ? action.text : `本地回执 ${n}` });
         chunk(res, {}, 'stop');
       }
       res.end('data: [DONE]\n\n');
@@ -198,6 +198,9 @@ async function harness() {
     finish() {
       if (!pending) throw new Error('No pending stream');
       pending();
+    },
+    answer(text: string) {
+      actions.push({ text });
     },
     tool(name: string, args: Args) {
       actions.push({ name, args });

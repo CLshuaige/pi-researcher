@@ -29,6 +29,11 @@ export interface MessageQuote {
   text: string;
 }
 export const MAX_QUOTE_LENGTH = 12000;
+/** Keys from the SciToolWorld additions catalog, scoped to a single user message. */
+export interface CapabilitySelection {
+  selected: string[];
+  removed: string[];
+}
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant' | 'tool';
@@ -42,6 +47,7 @@ export interface ChatMessage {
   attachments?: Attachment[];
   quote?: MessageQuote;
   quotes?: MessageQuote[];
+  capabilities?: CapabilitySelection;
   piEntryId?: string;
   queued?: boolean;
   requestId?: string;

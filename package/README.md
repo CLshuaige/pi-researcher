@@ -166,6 +166,8 @@ python3 <package-dir>/skills/research-report/scripts/report_generation.py compil
 
 ## 配置与验证
 
+新增或调整上架工具时，请参阅 [SciToolWorld 工具分类与标签标准](docs/scitoolworld-tag-standard.md)，其中包含科研和办公工具的 JSON 模板、现有清单及审核步骤。
+
 包的内置默认值不加载外部搜索或任意 MCP 工具；本机已通过全局 `research.json` 接入网页搜索、学术检索和 arXiv 全文三包组合。新机器安装方法见 [检索接入](docs/retrieval.md)，配置继承规则见 [配置说明](docs/configuration.md)。缺少工具或服务不可达时不能声称已完成文献搜索。
 
 在包含测试和开发配置的源码目录中执行（分发压缩包不包含测试）：

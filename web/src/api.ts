@@ -1,15 +1,12 @@
+import type { CatalogMetadata, Taxonomy } from '../../package/extensions/catalog/taxonomy';
+
 export interface UserSettings {
   profile: { name: string; avatar: string };
   general: { theme: 'light' | 'dark' | 'system' };
   providers: { id: string; name: string; configured: boolean }[];
 }
 /** Tool or skill entry from the catalog endpoints. */
-export interface CatalogEntry {
-  id: string;
-  name: string;
-  summary: string;
-  tags: string[];
-  category?: string;
+export interface CatalogEntry extends CatalogMetadata {
   scope?: string;
   available: boolean;
   reason?: string;
@@ -28,6 +25,7 @@ export interface AdditionEntry extends CatalogEntry {
   kind: 'tool' | 'skill';
 }
 export interface AdditionPage {
+  taxonomy: Taxonomy;
   items: AdditionEntry[];
   total: number;
   page: number;
@@ -42,6 +40,7 @@ import type {
   ResearchExamples,
   PresentationSource,
   Attachment,
+  CapabilitySelection,
   ConfigKey,
   ConfigResponse,
   Health,
@@ -128,8 +127,10 @@ export const api = {
     quote?: MessageQuote,
     quotes?: MessageQuote[],
     researchEnabled?: boolean,
+    capabilities?: CapabilitySelection,
   ) => {
-    const payload = JSON.stringify({ text, attachments, quote, quotes, researchEnabled });
+    const message = { text, attachments, quote, quotes, researchEnabled, capabilities };
+    const payload = JSON.stringify(message);
     const key = `gewu-pending-message-${id}`;
     let pending: { payload: string; requestId: string } | undefined;
     try {
@@ -140,11 +141,7 @@ export const api = {
       sessionStorage.setItem(key, JSON.stringify({ payload, requestId }));
     } catch {}
     const result = await post<ResearchSession>(`/sessions/${id}/messages`, {
-      text,
-      attachments,
-      quote,
-      quotes,
-      researchEnabled,
+      ...message,
       requestId,
     });
     try {

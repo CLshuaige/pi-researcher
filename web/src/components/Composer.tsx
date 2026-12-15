@@ -2,9 +2,17 @@ import { createPortal } from 'react-dom';
 import { Button } from './ui/Button';
 import { FileIcon } from './FileIcon';
 import { api } from '../api';
-import { capabilities, type Capability } from '../lib/capabilities';
-import { CapabilityLibrary } from './CapabilityLibrary';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment } from 'react';
+import { upgradeSingleToolDraft, type Capability, type CapabilityCatalog } from '../lib/capabilities';
+import { CapabilityIcon, CapabilityLibrary } from './CapabilityLibrary';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  Fragment,
+} from 'react';
 import {
   LayoutGrid,
   Pause,
@@ -16,9 +24,54 @@ import {
   Shield,
   ShieldCheck,
 } from 'lucide-react';
-import type { Attachment, MessageQuote, RunStatus } from '../../shared/types';
+import type { Attachment, CapabilitySelection, MessageQuote, RunStatus } from '../../shared/types';
+
+function CapabilityChips({
+  entries,
+  location,
+  disabled,
+  onRemove,
+  containerRef,
+}: {
+  entries: Capability[];
+  location: 'inline' | 'bottom';
+  disabled: boolean;
+  onRemove: (key: string) => void;
+  containerRef?: React.Ref<HTMLDivElement>;
+}) {
+  if (!entries.length) return null;
+  const label = location === 'inline' ? '正文开头' : '底部';
+  return (
+    <div
+      ref={containerRef}
+      className={`capability-chips ${location}-capabilities`}
+      role="group"
+      aria-label={`${label}已选工具`}
+    >
+      {entries.map((entry) => (
+        <span className="composer-capability" key={entry.key} title={entry.name}>
+          <button
+            type="button"
+            className="capability-remove"
+            aria-label={`移除${label}标签：${entry.name}`}
+            disabled={disabled}
+            onClick={() => onRemove(entry.key)}
+            title={`移除 ${entry.name}`}
+          >
+            <CapabilityIcon entry={entry} size={15} />
+            <X className="capability-cross" size={15} aria-hidden="true" />
+          </button>
+          <span>{entry.name}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+const emptySelection: CapabilitySelection = { selected: [], removed: [] };
 
 export function Composer({
+  catalog,
   libraryTarget,
   onLibraryChange,
   sessionId,
@@ -42,6 +95,7 @@ export function Composer({
   reportError,
   onPreviewFile,
 }: {
+  catalog: CapabilityCatalog;
   libraryTarget: HTMLDivElement | null;
   onLibraryChange: (open: boolean) => void;
   sessionId: string;
@@ -63,6 +117,7 @@ export function Composer({
     files: Attachment[],
     quote?: MessageQuote,
     quotes?: MessageQuote[],
+    selection?: CapabilitySelection,
   ) => Promise<void>;
   /** Sends a slash command (for example `/tools`) instead of a chat message. */
   onCommand?: (command: string) => Promise<void>;
@@ -72,7 +127,12 @@ export function Composer({
   onPreviewFile?: (path: string, name: string) => void;
 }) {
   // Keep the one draft locally while switching history or refreshing.
-  const [savedDraft] = useState<{ text: string; files: Attachment[] }>(() => {
+  const [savedDraft] = useState<{
+    text: string;
+    files: Attachment[];
+    capabilityKey?: string; // Drafts saved by the single-selection composer.
+    selection?: CapabilitySelection;
+  }>(() => {
     if (draft) {
       try {
         const saved = JSON.parse(localStorage.getItem(`gewu-draft-${sessionId}`) || 'null');
@@ -81,34 +141,25 @@ export function Composer({
     }
     return { text: '', files: initialFiles };
   });
-  const [text, setText] = useState(savedDraft.text);
+  const [text, setText] = useState(() =>
+    savedDraft.capabilityKey
+      ? upgradeSingleToolDraft(savedDraft.text, savedDraft.capabilityKey)
+      : savedDraft.text,
+  );
   const [files, setFiles] = useState<Attachment[]>(savedDraft.files);
   const [commandIndex, setCommandIndex] = useState(0);
   const [commandDismissed, setCommandDismissed] = useState(false);
-  const [entries, setEntries] = useState<Capability[]>([]);
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  const [catalogState, setCatalogState] = useState<'loading' | 'ready' | 'error'>('loading');
-  useEffect(() => {
-    let cancelled = false;
-    async function loadAdditions() {
-      const first = await api.additions({ pageSize: 100 });
-      const items = [...first.items];
-      for (let page = 2; !cancelled && page <= first.pages; page++) {
-        items.push(...(await api.additions({ page, pageSize: 100 })).items);
-      }
-      if (!cancelled) {
-        setEntries(capabilities(items));
-        setCatalogState('ready');
-      }
-    }
-    setCatalogState('loading');
-    void loadAdditions().catch(() => {
-      if (!cancelled) setCatalogState('error');
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [loadAttempt]);
+  const { entries, byKey } = catalog;
+  const [selection, setSelection] = useState<CapabilitySelection>(
+    savedDraft.selection ??
+      (savedDraft.capabilityKey
+        ? { selected: [savedDraft.capabilityKey], removed: [] }
+        : emptySelection),
+  );
+  const selected = useMemo(
+    () => selection.selected.flatMap((key) => byKey.get(key) ?? []),
+    [selection, byKey],
+  );
   useEffect(() => {
     if (!draft) {
       try {
@@ -117,9 +168,9 @@ export function Composer({
       return;
     }
     try {
-      localStorage.setItem(`gewu-draft-${sessionId}`, JSON.stringify({ text, files }));
+      localStorage.setItem(`gewu-draft-${sessionId}`, JSON.stringify({ text, files, selection }));
     } catch {}
-  }, [draft, sessionId, text, files]);
+  }, [draft, sessionId, text, files, selection]);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [autoMode, setAutoMode] = useState(true);
@@ -165,10 +216,12 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null);
   const editorRoot = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const inlineCard = useRef<HTMLDivElement>(null);
+  const revealEditedEnd = useRef(false);
   const wasBrowsing = useRef(false);
   useLayoutEffect(() => {
     if (libraryTarget) libraryTarget.focus();
-    else if (wasBrowsing.current) input.current?.focus();
+    else if (wasBrowsing.current) input.current?.focus({ preventScroll: true });
     wasBrowsing.current = !!libraryTarget;
   }, [libraryTarget]);
   const appliedFocus = useRef(0);
@@ -186,24 +239,50 @@ export function Composer({
   const resizeInput = useCallback(() => {
     const field = input.current;
     if (!field) return;
-    const scrollTop = field.scrollTop;
+    const chips = inlineCard.current;
+    const scroller = chips?.parentElement ?? field;
+    const scrollTop = scroller.scrollTop;
+    // A first-line indent can only make room for one row of chips.
+    const fitsInline =
+      chips &&
+      chips.offsetWidth <= field.clientWidth * 0.7 &&
+      chips.offsetHeight <= parseFloat(getComputedStyle(field).lineHeight);
+    chips?.classList.toggle('fits-inline', Boolean(fitsInline));
+    field.style.textIndent = fitsInline ? `${chips.offsetWidth + 7}px` : '';
     field.style.height = '0px';
     if (field.value) field.style.height = `${field.scrollHeight}px`;
-    field.scrollTop = scrollTop;
+    // New templates start at the top; typing or pasting at the end follows the caret.
+    scroller.scrollTop =
+      revealEditedEnd.current && inlineCard.current ? scroller.scrollHeight : scrollTop;
+    revealEditedEnd.current = false;
   }, []);
-  useLayoutEffect(resizeInput, [text, resizeInput]);
+  useLayoutEffect(resizeInput, [text, selected, libraryTarget, resizeInput]);
+  useLayoutEffect(() => {
+    if (selected.length && !libraryTarget) inlineCard.current?.parentElement?.scrollTo(0, 0);
+  }, [selected, libraryTarget]);
   useEffect(() => {
     const field = input.current;
     if (!field) return;
+    const card = inlineCard.current;
     let width = field.clientWidth;
+    let cardWidth = card?.offsetWidth;
+    let cardHeight = card?.offsetHeight;
     const observer = new ResizeObserver(() => {
-      if (width === field.clientWidth) return;
+      if (
+        width === field.clientWidth &&
+        cardWidth === card?.offsetWidth &&
+        cardHeight === card?.offsetHeight
+      )
+        return;
+      cardWidth = card?.offsetWidth;
+      cardHeight = card?.offsetHeight;
       width = field.clientWidth;
       resizeInput();
     });
     observer.observe(field);
+    if (card) observer.observe(card);
     return () => observer.disconnect();
-  }, [resizeInput]);
+  }, [resizeInput, selected]);
   useEffect(() => {
     if (quote || quotes?.length) input.current?.focus();
   }, [quote, quotes]);
@@ -223,33 +302,59 @@ export function Composer({
   const hasAttachments = files.length > 0;
   const hasQuote = !!quote;
   const hasQuotes = (quotes?.length ?? 0) > 0;
-  // The menu opens only while the first token is still being typed: "/" then letters,
-  // no space yet. Once arguments follow, Enter sends as usual.
-  const paletteQuery =
-    text.startsWith('/') && !text.includes('\n') && !/\s/.test(text)
-      ? text.slice(1).toLowerCase()
-      : null;
+  // A slash on a fresh line can add another tool without replacing the preceding draft.
+  const slash = /(?:^|\n)\/([^\s/]*)$/.exec(text);
+  const paletteQuery = slash ? slash[1].toLowerCase() : null;
   const paletteMatches =
     paletteQuery === null ? [] : entries.filter((entry) => entry.search.includes(paletteQuery));
   const paletteOpen = paletteQuery !== null && !commandDismissed && paletteMatches.length > 0;
   const activeEntry = Math.min(commandIndex, Math.max(0, paletteMatches.length - 1));
 
-  function applyEntry(entry: Capability, fromLibrary = false) {
-    if (!entry.available) {
-      reportError(`${entry.name} 当前不可用：${entry.reason ?? '未安装或缺少运行时'}`);
+  function applyEntries(picks: Capability[], fromLibrary = false) {
+    const unavailable = picks.find((entry) => !entry.available);
+    if (unavailable) {
+      reportError(`${unavailable.name} 当前不可用：${unavailable.reason ?? '未安装或缺少运行时'}`);
       return;
     }
-    setText((previous) =>
-      fromLibrary && previous ? `${entry.prompt}\n${previous}` : entry.prompt,
+    const additions = picks.filter((entry) => !selection.selected.includes(entry.key));
+    const keys = additions.map((entry) => entry.key);
+    const draft = !fromLibrary && slash ? text.slice(0, slash.index) : text;
+    const prompts = (draft ? additions : picks)
+      .filter(
+        (entry) =>
+          !draft || (!selection.removed.includes(entry.key) && !draft.includes(entry.prompt)),
+      )
+      .map((entry) => entry.prompt);
+    // Reattaching a chip must not reinsert a template into an edited draft.
+    setText(
+      (selection.selected.length || selection.removed.length
+        ? [draft, ...prompts]
+        : [...prompts, draft]
+      )
+        .filter(Boolean)
+        .join('\n\n'),
     );
+    setSelection({
+      selected: [...selection.selected, ...keys],
+      removed: selection.removed.filter((key) => !keys.includes(key)),
+    });
     if (fromLibrary) onLibraryChange(false);
     setCommandDismissed(true);
     setCommandIndex(0);
-    if (!fromLibrary) input.current?.focus();
+    if (!fromLibrary) input.current?.focus({ preventScroll: true });
+  }
+
+  function removeCapability(key: string) {
+    setSelection((current) => ({
+      selected: current.selected.filter((value) => value !== key),
+      removed: [...current.removed, key],
+    }));
+    input.current?.focus({ preventScroll: true });
   }
 
   useEffect(() => {
     if (suggestion) {
+      setSelection(emptySelection);
       setText(suggestion.text);
     }
   }, [suggestion]);
@@ -262,14 +367,26 @@ export function Composer({
       const trimmed = text.trim();
       const isCommand =
         (researchEnabled || /^\/tools(?:\s|$)/i.test(trimmed)) &&
-        trimmed.startsWith('/') && trimmed.length > 1 && !files.length && !hasQuote && !hasQuotes;
+        trimmed.startsWith('/') &&
+        trimmed.length > 1 &&
+        !files.length &&
+        !hasQuote &&
+        !hasQuotes;
       if (stopMode) await onStop();
       else if (isCommand && onCommand) {
         await onCommand(trimmed);
+        setSelection(emptySelection);
         setText('');
         setCommandDismissed(false);
       } else if (hasInput) {
-        await onSend(trimmed, files, quote, quotes);
+        await onSend(
+          trimmed,
+          files,
+          quote,
+          quotes,
+          selection.selected.length || selection.removed.length ? selection : undefined,
+        );
+        setSelection(emptySelection);
         setText('');
         setFiles([]);
         onRemoveQuote();
@@ -318,12 +435,9 @@ export function Composer({
       {libraryTarget &&
         createPortal(
           <CapabilityLibrary
-            entries={entries}
-            loading={catalogState === 'loading'}
-            error={catalogState === 'error'}
-            retry={() => setLoadAttempt((n) => n + 1)}
-            onPick={(entry) => applyEntry(entry, true)}
-            researchEnabled={researchEnabled}
+            catalog={catalog}
+            selected={selection.selected}
+            onPick={(picks) => applyEntries(picks, true)}
             locked={busy || uploading || !connected}
           />,
           libraryTarget,
@@ -423,7 +537,7 @@ export function Composer({
                     onMouseEnter={() => setCommandIndex(index)}
                     onMouseDown={(event) => {
                       event.preventDefault();
-                      applyEntry(entry);
+                      applyEntries([entry]);
                     }}
                   >
                     <span className="composer-command-usage">{entry.name}</span>
@@ -444,13 +558,23 @@ export function Composer({
             </div>
           )}
           <div className="composer-editor-wrapper">
+            <CapabilityChips
+              location="inline"
+              containerRef={inlineCard}
+              entries={selected}
+              disabled={busy || uploading}
+              onRemove={removeCapability}
+            />
             <textarea
               ref={input}
               className="composer-input"
               value={text}
               rows={1}
               onChange={(event) => {
-                setText(event.target.value);
+                const next = event.target.value;
+                revealEditedEnd.current =
+                  selected.length > 0 && event.target.selectionStart === next.length;
+                setText(next);
                 setCommandDismissed(false);
                 setCommandIndex(0);
               }}
@@ -492,7 +616,7 @@ export function Composer({
                   }
                   if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
                     event.preventDefault();
-                    applyEntry(paletteMatches[activeEntry]);
+                    applyEntries([paletteMatches[activeEntry]]);
                     return;
                   }
                 }
@@ -524,6 +648,12 @@ export function Composer({
               tabIndex={-1}
               aria-label="选择研究附件"
               onChange={(e) => void upload(e.target.files)}
+            />
+            <CapabilityChips
+              location="bottom"
+              entries={selected}
+              disabled={busy || uploading}
+              onRemove={removeCapability}
             />
             <button
               type="button"
@@ -569,7 +699,7 @@ export function Composer({
               type="button"
               className="mode-toggle"
               aria-label="浏览能力卡片"
-              title="浏览专家、技能与工具"
+              title="按科研方向和工具类型浏览"
               disabled={busy || uploading || !connected}
               onClick={() => onLibraryChange(true)}
             >

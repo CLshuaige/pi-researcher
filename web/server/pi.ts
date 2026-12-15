@@ -30,6 +30,7 @@ type Live = {
   unsubscribe: () => void;
   assistantId?: string;
   users: Map<string, string>;
+  capabilities?: ChatMessage['capabilities'];
   retry?: { targetId: string; executionId?: string };
   autoRetry?: { error: string; notice: string };
 };
@@ -259,8 +260,30 @@ export class PiBridge {
       extensionFactories: [
         (pi) => {
           pi.on('project_trust', () => ({ trusted: 'yes', remember: false }));
-          // User explicitly requested no Git operations for this workspace.
+          // Only change the model's current declarations, not the user's text, the saved
+          // transcript, or the session's default tool set for the next message.
+          pi.on('context_with_system', ({ messages }) => {
+            const choice = this.live.get(s.id)?.capabilities;
+            if (!choice) return;
+            const skills = choice.selected.filter((key) => key.startsWith('skill:'));
+            return {
+              messages: messages.map((message, index) => {
+                if (message.role !== 'system') return message;
+                const toolsAdded = message.toolsAdded
+                  ?.filter((tool) => !choice.removed.includes(`tool:${tool.name}`))
+                  .map((tool) => choice.selected.includes(`tool:${tool.name}`)
+                    ? { ...tool, description: `用户已为本次请求选中此工具。${tool.description}` }
+                    : tool);
+                const sections = index === 0 && skills.length
+                  ? { ...message.sections, scitoolworld: `本轮已选技能：${skills.join('、')}` }
+                  : message.sections;
+                return { ...message, toolsAdded, sections };
+              }),
+            };
+          });
           pi.on('tool_call', async (event) => {
+            if (this.live.get(s.id)?.capabilities?.removed.includes(`tool:${event.toolName}`))
+              return { block: true, reason: '用户已从本条消息移除此工具。' };
             if (
               event.toolName === 'bash' &&
               /(?:^|[\s;&|/])(?:conda|mamba|micromamba)(?:\s|$)/.test(
@@ -518,6 +541,8 @@ export class PiBridge {
         } else if (event.message.role === 'user') {
           const text = userText(event.message);
           const m = s.messages.find((m) => m.role === 'user' && live.users.get(m.id) === text);
+          // A queued steer takes effect when Pi consumes it, not while the previous turn runs.
+          live.capabilities = m?.capabilities;
           if (m) {
             m.queued = false;
             live.users.delete(m.id);

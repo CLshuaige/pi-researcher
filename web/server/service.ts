@@ -440,6 +440,7 @@ export class ResearchService {
     quote?: MessageQuote,
     quotes?: MessageQuote[],
     requestId?: string,
+    capabilities?: ChatMessage['capabilities'],
   ) {
     if (requestId && s.messages.some((m) => m.role === 'user' && m.requestId === requestId)) return;
 
@@ -480,6 +481,7 @@ export class ResearchService {
       attachments,
       quote,
       quotes,
+      capabilities,
       timestamp: Date.now(),
       queued: wasRunning,
       ...(requestId ? { requestId } : {}),
@@ -563,9 +565,9 @@ export class ResearchService {
       const manager = await this.bridge.rewind(s, s.messages[index]);
       if (manager) await this.bridge.replaceManager(s, manager);
     }
-    const { attachments, quote, quotes } = s.messages[index];
+    const { attachments, quote, quotes, capabilities } = s.messages[index];
     s.messages = s.messages.slice(0, index);
-    return this.send(s, text, attachments, quote, quotes);
+    return this.send(s, text, attachments, quote, quotes, undefined, capabilities);
   }
   async retry(s: StoredSession, toolId: string, instructions?: string) {
     const tool = s.messages.find((m) => m.id === toolId);

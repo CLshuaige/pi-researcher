@@ -771,8 +771,8 @@ export default function App() {
           messageJump={messageJump?.sessionId === session.id ? messageJump : undefined}
           connected={connected && !creating}
           onResearchChange={(enabled) => act(() => api.setResearchEnabled(session.id, enabled))}
-          onSend={(text, files, quote, quotes) =>
-            act(() => api.send(session.id, text, files, quote, quotes, session.researchEnabled))
+          onSend={(text, files, quote, quotes, selection) =>
+            act(() => api.send(session.id, text, files, quote, quotes, session.researchEnabled, selection))
           }
           onCommand={(command) => act(() => api.slash(session.id, command))}
           onStop={() => act(() => api.stop(session.id))}
