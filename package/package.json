@@ -15,6 +15,7 @@
     "agents",
     "extensions",
     "skills",
+    "common-skills",
     "docs",
     "examples",
     "config",
@@ -31,10 +32,12 @@
       "./extensions/fds/index.ts",
       "./extensions/docs/index.ts",
       "./extensions/bio/index.ts",
+      "./extensions/ppt/index.ts",
       "./extensions/catalog/index.ts"
     ],
     "skills": [
-      "./skills"
+      "./skills",
+      "./common-skills"
     ]
   },
   "peerDependencies": {

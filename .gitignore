@@ -35,5 +35,6 @@ ResearchClawBench
 !/package/tests/fds.test.ts
 !/package/tests/docs.test.ts
 !/package/tests/tool-env.test.ts
+!/package/tests/ppt.test.ts
 # Track the bio tools contract; other package fixtures stay ignored.
 !/package/tests/bio.test.ts

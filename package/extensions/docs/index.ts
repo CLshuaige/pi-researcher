@@ -31,9 +31,10 @@ export const DOC_TOOL_IDS = [
   'xlsx_to_csv',
   'markdown_to_html',
   'html_to_text',
+  'pptx_text_extract',
 ] as const;
 
-const FILE_TOOLS = new Set<string>(['pdf_text_extract', 'docx_text_extract', 'xlsx_to_csv']);
+const FILE_TOOLS = new Set<string>(['pdf_text_extract', 'docx_text_extract', 'xlsx_to_csv', 'pptx_text_extract']);
 
 export const DOCS_MANIFEST: ToolEnvManifest = {
   env: 'docs',
@@ -100,7 +101,7 @@ function prepareArguments(root: string, tool: string, args: Record<string, unkno
       isFile = false;
     }
     if (!isFile) throw new Error(`文档输入不可用：${raw}`);
-    const { path: _raw, startPage, maxPages, includeTables, sheet, maxRows, ...rest } = args;
+    const { path: _raw, startPage, maxPages, includeTables, sheet, maxRows, timeoutSeconds: _timeout, ...rest } = args;
     return {
       ...rest,
       path: resolved,
@@ -349,5 +350,22 @@ export default function docsExtension(pi: ExtensionAPI) {
     ),
     execute: (_id, params, signal, _update, ctx) =>
       call(ctx.cwd, 'html_to_text', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'pptx_text_extract',
+    label: 'PowerPoint text extraction',
+    description:
+      'Extract slide-by-slide text from a .pptx presentation inside the research workspace. ' +
+      'Returns slide count, per-slide text lists and a combined text view (truncated at 200k characters).',
+    parameters: Type.Object(
+      {
+        path: Type.String({ minLength: 1, description: '.pptx path, relative to the research workspace root.' }),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'pptx_text_extract', params as Record<string, unknown>, signal),
   });
 }

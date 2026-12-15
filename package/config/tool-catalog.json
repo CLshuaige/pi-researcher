@@ -198,6 +198,16 @@
       "availability": { "kind": "tool-env", "env": "docs" }
     },
     {
+      "id": "pptx_text_extract",
+      "name": "PPT 文本提取",
+      "summary": "逐页提取 .pptx 幻灯片中的文本，输出页级结构与合并文本，适合把汇报材料转成提纲或摘要。",
+      "tags": ["文档", "PPT", "文本提取"],
+      "category": "文档处理",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "tool-env", "env": "docs" }
+    },
+    {
       "id": "bio_sequence_stats",
       "name": "DNA 序列统计",
       "summary": "统计 DNA 序列的碱基组成、GC/AT 含量与简并碱基数量，忽略空白并支持 IUPAC 符号。",
@@ -248,7 +258,18 @@
       "availability": { "kind": "tool-env", "env": "bio" }
     },
     {
-      "id": "academic_search",
+      "id": "pptx_export",
+      "name": "演示文稿导出",
+      "summary": "把工作区里的单文件 HTML 幻灯片导出为可编辑的 PowerPoint（.pptx），支持 3 套主题、16:9/4:3、原生图表与表格。",
+      "tags": ["演示", "PPT", "幻灯片", "导出"],
+      "category": "演示文稿",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "tool-env", "env": "ppt" }
+    },
+
+    {
+    "id": "academic_search",
       "name": "文献检索",
       "summary": "跨 arXiv、Crossref、OpenAlex、PubMed 等来源检索学术文献并去重。",
       "tags": ["文献", "检索"],

@@ -185,6 +185,7 @@ export class PiBridge {
       join(this.root, 'package/extensions/fds/index.ts'),
       join(this.root, 'package/extensions/docs/index.ts'),
       join(this.root, 'package/extensions/bio/index.ts'),
+      join(this.root, 'package/extensions/ppt/index.ts'),
       join(this.root, 'package/extensions/catalog/index.ts'),
     ];
     const optional = [
@@ -243,15 +244,17 @@ export class PiBridge {
     await mkdir(join(cwd, '.pi'), { recursive: true });
     const agentDir = resolve(process.env.PI_CODING_AGENT_DIR || join(this.root, '.pi/agent'));
     const settingsManager = SettingsManager.create(cwd, agentDir);
-    // Newly added capabilities (fds / docs / bio / catalog) load in both modes so their tools are
-    // available whether the research workflow is on or off. Research-only extensions and
-    // skills still load only when research is enabled.
+    // Newly added capabilities (fds / docs / bio / ppt / catalog) load in both modes so their
+    // tools are available whether the research workflow is on or off. Research-only extensions
+    // and research skills still load only when research is enabled.
+    const commonSkills = join(this.root, 'package/common-skills');
     const extensionPaths = s.researchEnabled
       ? await this.prepareResearchResources(cwd, settingsManager)
       : [
           join(this.root, 'package/extensions/fds/index.ts'),
           join(this.root, 'package/extensions/docs/index.ts'),
           join(this.root, 'package/extensions/bio/index.ts'),
+          join(this.root, 'package/extensions/ppt/index.ts'),
           join(this.root, 'package/extensions/catalog/index.ts'),
         ].filter((path) => existsSync(path));
     const loader = new DefaultResourceLoader({
@@ -262,7 +265,9 @@ export class PiBridge {
       noSkills: true,
       noPromptTemplates: true,
       additionalExtensionPaths: extensionPaths,
-      additionalSkillPaths: s.researchEnabled ? [join(this.root, 'package/skills')] : [],
+      additionalSkillPaths: s.researchEnabled
+        ? [commonSkills, join(this.root, 'package/skills')]
+        : [commonSkills],
       extensionFactories: [
         (pi) => {
           pi.on('project_trust', () => ({ trusted: 'yes', remember: false }));

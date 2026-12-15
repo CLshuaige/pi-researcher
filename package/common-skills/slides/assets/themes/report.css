@@ -1,0 +1,30 @@
+/* 工作汇报主题 —— 与 pptx_export 的 report 主题配色保持一致 */
+:root {
+  --bg: #ffffff;
+  --fg: #17212b;
+  --muted: #64748b;
+  --accent: #0f766e;
+  --accent-soft: #e6f4f1;
+  --rule: #e2e8f0;
+  --font: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+}
+body { margin: 0; background: #f1f5f9; font-family: var(--font); color: var(--fg); }
+.slide {
+  width: 1280px; height: 720px; margin: 24px auto; padding: 56px 72px;
+  box-sizing: border-box; background: var(--bg); display: flex; flex-direction: column;
+  box-shadow: 0 8px 28px #0f172a14;
+}
+.slide[data-layout="cover"] { background: var(--accent); color: #fff; justify-content: center; }
+.slide[data-layout="cover"] h2, .slide[data-layout="cover"] .subtitle { color: #ffffffcc; }
+h1 { font-size: 38px; line-height: 1.25; margin: 0 0 18px; font-weight: 700; }
+.slide[data-layout="cover"] h1 { font-size: 56px; }
+h2 { font-size: 24px; color: var(--muted); font-weight: 500; margin: 0 0 26px; }
+ul { font-size: 21px; line-height: 1.7; margin: 0; padding-left: 24px; }
+li { margin-bottom: 10px; }
+li::marker { color: var(--accent); }
+blockquote { font-size: 28px; border-left: 6px solid var(--accent); padding-left: 22px; margin: 0; }
+table { width: 100%; border-collapse: collapse; font-size: 17px; }
+th { background: var(--accent-soft); text-align: left; }
+th, td { padding: 9px 13px; border-bottom: 1px solid var(--rule); }
+img { max-width: 100%; max-height: 470px; object-fit: contain; }
+footer { margin-top: auto; font-size: 13px; color: var(--muted); border-top: 1px solid var(--rule); padding-top: 8px; }

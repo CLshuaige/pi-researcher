@@ -200,9 +200,7 @@ export function queryTools(tools: ToolEntry[], options: ToolQueryOptions = {}): 
   };
 }
 
-export type AdditionKind = 'tool' | 'skill';
-
-export interface AdditionItem extends ToolItem {
+export type AdditionKind = 'tool' | 'skill';export interface AdditionItem extends ToolItem {
   kind: AdditionKind;
 }
 
@@ -226,7 +224,7 @@ export interface AdditionPage {
  * The full catalogs stay available through queryTools / readSkillCatalog.
  */
 export function queryAdditions(
-  catalogs: { tools: ToolEntry[]; skills?: ToolEntry[] },
+  catalogs: { tools?: ToolEntry[]; skills?: ToolEntry[] },
   options: AdditionQueryOptions = {},
 ): AdditionPage {
   const root = options.root ?? process.cwd();
@@ -238,7 +236,7 @@ export function queryAdditions(
   const kind = lower(options.kind ?? '');
 
   const added: { entry: ToolEntry; kind: AdditionKind }[] = [
-    ...catalogs.tools
+    ...(catalogs.tools ?? [])
       .filter((entry) => entry.added === true)
       .map((entry) => ({ entry, kind: 'tool' as const })),
     ...(catalogs.skills ?? [])
@@ -276,6 +274,11 @@ export function queryAdditions(
     categories: countFacets(byText.map((item) => item.entry.category)),
     kinds: countFacets(byText.map((item) => item.kind)),
   };
+}
+
+/** Newly added skills only (added=true), paginated like the tools catalog. */
+export function queryAddedSkills(skills: ToolEntry[], options: ToolQueryOptions = {}): AdditionPage {
+  return queryAdditions({ skills }, options);
 }
 
 /** `?tag=仿真&tag=科学计算` and `?tag=仿真,科学计算` are both accepted. */

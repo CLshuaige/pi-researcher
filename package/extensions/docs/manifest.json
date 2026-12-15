@@ -1,6 +1,6 @@
 {
   "env": "docs",
   "requirements": "requirements.txt",
-  "modules": ["pypdf", "docx", "openpyxl", "markdown", "bs4"],
+  "modules": ["pypdf", "docx", "openpyxl", "pptx", "markdown", "bs4"],
   "python": ">=3.8"
 }

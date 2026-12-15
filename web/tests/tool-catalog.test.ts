@@ -6,6 +6,7 @@ import {
   MAX_PAGE_SIZE,
   parseTags,
   queryAdditions,
+  queryAddedSkills,
   queryTools,
   readSkillCatalog,
   readToolCatalog,
@@ -46,24 +47,22 @@ test('the shipped catalog is valid and covers the FDS tool', async () => {
   }
 });
 
-test('the shipped skill catalog lists the seven stage skills', async () => {
+test('the shipped skill catalog keeps the stock stages and adds our own skills', async () => {
   const catalog = await readSkillCatalog(root);
+  const stock = ['research-task', 'research-literature', 'research-hypothesis', 'research-method', 'research-experiment', 'research-report', 'research-review'];
   assert.deepEqual(
-    catalog.skills.map((skill) => skill.id),
-    [
-      'research-task',
-      'research-literature',
-      'research-hypothesis',
-      'research-method',
-      'research-experiment',
-      'research-report',
-      'research-review',
-    ],
+    catalog.skills.filter((skill) => skill.added !== true).map((skill) => skill.id),
+    stock,
   );
-  for (const skill of catalog.skills) {
+  const added = catalog.skills.filter((skill) => skill.added === true);
+  assert.deepEqual(added.map((skill) => skill.id), ['slides']);
+  for (const skill of stock.map((id) => catalog.skills.find((item) => item.id === id)!).concat(added)) {
     assert.ok(skill.name.trim(), `${skill.id} 缺少中文名称`);
     assert.ok(skill.tags.length, `${skill.id} 缺少标签`);
-    assert.ok(skill.availability?.path?.endsWith(`package/skills/${skill.id}/SKILL.md`));
+  }
+  for (const skill of catalog.skills) {
+    const expected = skill.added === true ? 'package/common-skills/slides/SKILL.md' : `package/skills/${skill.id}/SKILL.md`;
+    assert.ok(skill.availability?.path?.endsWith(expected), `${skill.id} 的实现路径不对`);
   }
 });
 
@@ -131,16 +130,33 @@ test('additions only return capabilities flagged added=true', async () => {
       'tool:xlsx_to_csv',
       'tool:markdown_to_html',
       'tool:html_to_text',
+      'tool:pptx_text_extract',
       'tool:bio_sequence_stats',
       'tool:bio_motif_search',
       'tool:bio_reverse_complement',
       'tool:bio_translate',
       'tool:bio_protein_molecular_weight',
+      'tool:pptx_export',
+      'skill:slides',
     ],
   );
-  assert.equal(page.total, 11);
+  assert.equal(page.total, 14);
   assert.equal(page.items[0].name, '火灾仿真');
-  assert.deepEqual(page.kinds, [{ name: 'tool', count: 11 }]);
+  assert.deepEqual(page.kinds, [
+    { name: 'tool', count: 13 },
+    { name: 'skill', count: 1 },
+  ]);
+});
+
+test('the skills listing returns only newly added skills', async () => {
+  const catalog = await readSkillCatalog(root);
+  const page = queryAddedSkills(catalog.skills, { root });
+  assert.deepEqual(page.items.map((item) => `${item.kind}:${item.id}`), ['skill:slides']);
+  assert.equal(page.total, 1);
+  assert.equal(page.items[0].name, '演示文稿设计');
+  assert.deepEqual(queryAddedSkills(catalog.skills, { q: 'PPT' }).items.map((item) => item.id), ['slides']);
+  assert.equal(queryAddedSkills(catalog.skills, { q: '任务解析' }).total, 0);
+  assert.equal(queryAddedSkills(catalog.skills, { tags: ['版式'] }).total, 1);
 });
 
 test('additions mix tools and skills, filter by kind, tag and text, and paginate', () => {

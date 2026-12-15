@@ -3,6 +3,16 @@
   "description": "技能目录：面向界面的中文名称、简介与标签。技能本体是 package/skills/<id>/SKILL.md，这里只做展示与检索。added=true 表示本分支新增的技能；GET /studioapi/additions 只返回新增内容，GET /studioapi/skills 返回全部。",
   "skills": [
     {
+      "id": "slides",
+      "name": "演示文稿设计",
+      "summary": "用叙事与版式规范把研究结果整理成单文件 HTML 幻灯片，并通过 pptx_export 导出可编辑 PPTX。",
+      "tags": ["演示", "PPT", "版式", "叙事"],
+      "category": "通用技能",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "path", "path": "package/common-skills/slides/SKILL.md" }
+    },
+    {
       "id": "research-task",
       "name": "任务解析",
       "summary": "把用户想法细化为可执行的研究任务，澄清关键歧义并产出 task.md。",

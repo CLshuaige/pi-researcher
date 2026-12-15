@@ -10,6 +10,7 @@ function workspace(t: TestContext) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, 'paper.pdf'), '%PDF-1.4 placeholder');
   writeFileSync(join(dir, 'report.docx'), 'placeholder');
+  writeFileSync(join(dir, 'deck.pptx'), 'placeholder');
   return dir;
 }
 
@@ -30,11 +31,12 @@ const ECHO = [
   '});',
 ].join('\n');
 
-test('the extension registers the five document tools', () => {
+test('the extension registers the six document tools', () => {
   const registered: { name: string; description: string }[] = [];
   docsExtension({ registerTool: (tool: { name: string; description: string }) => registered.push(tool) } as never);
   assert.deepEqual(registered.map((tool) => tool.name), [...DOC_TOOL_IDS]);
-  assert.equal(registered.length, 5);
+  assert.equal(registered.length, 6);
+  assert.ok(registered.some((tool) => tool.name === 'pptx_text_extract'));
 });
 
 test('file tools pass absolute paths and snake_case arguments to the runner', async (t) => {
@@ -65,6 +67,21 @@ test('docx mapping covers includeTables and content tools pass raw text', async 
   const md = await runDocTool({ cwd: dir, tool: 'markdown_to_html', args: { markdown: '# hi' }, command });
   const mdArgs = (md.result as { received: { arguments: Record<string, unknown> } }).received.arguments;
   assert.equal(mdArgs.markdown, '# hi');
+});
+
+test('pptx extraction resolves workspace paths like the other file tools', async (t) => {
+  const dir = workspace(t);
+  const command = fakeRunner(t, dir, ECHO);
+  const result = await runDocTool({
+    cwd: dir,
+    tool: 'pptx_text_extract',
+    args: { path: 'deck.pptx', timeoutSeconds: 30 },
+    command,
+  });
+  assert.equal(result.status, 'completed');
+  const received = (result.result as { received: { tool: string; arguments: Record<string, unknown> } }).received;
+  assert.equal(received.tool, 'pptx_text_extract');
+  assert.deepEqual(received.arguments, { path: join(dir, 'deck.pptx') });
 });
 
 test('runner failures and crashes become structured failed results', async (t) => {

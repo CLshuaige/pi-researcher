@@ -30,8 +30,8 @@ import {
   hasWorkspaceOverride,
   type ConfigKey,
 } from './config.ts';
-import { parseTags, queryAdditions, queryTools, readToolCatalog } from './tool-catalog.ts';
-import { presentEntry, readSkillCatalog } from '../../package/extensions/catalog/core.ts';
+import { parseTags, queryAdditions, queryAddedSkills, queryTools, readToolCatalog } from './tool-catalog.ts';
+import { readSkillCatalog } from '../../package/extensions/catalog/core.ts';
 import { ensureToolEnv, findManifestsSync, toolEnvStatus } from '../../package/extensions/shared/tool-env.ts';
 
 const defaultResearchModel = 'blsc/Kimi-K3.1-Pro';
@@ -141,12 +141,20 @@ export async function createApp(root: string, dataDir: string) {
       res.status(500).json({ error: readableError(error) });
     }
   });
-  // 技能目录：与工具目录同源，供输入框的“能力面板”合并展示。
-  app.get(`${API_PREFIX}/skills`, async (_req, res) => {
+  // 新增技能目录：只返回本分支新增的 skill（added=true），支持分页、模糊搜索与标签筛选。
+  app.get(`${API_PREFIX}/skills`, async (req, res) => {
     try {
       const catalog = await readSkillCatalog(root);
-      const items = catalog.skills.map((skill) => presentEntry(root, skill));
-      res.set('Cache-Control', 'no-store').json({ items, total: items.length });
+      res.set('Cache-Control', 'no-store').json(
+        queryAddedSkills(catalog.skills, {
+          q: typeof req.query.q === 'string' ? req.query.q : '',
+          tags: parseTags(req.query.tag),
+          category: typeof req.query.category === 'string' ? req.query.category : undefined,
+          page: req.query.page,
+          pageSize: req.query.pageSize,
+          root,
+        }),
+      );
     } catch (error) {
       res.status(500).json({ error: readableError(error) });
     }

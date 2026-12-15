@@ -198,10 +198,37 @@ def html_to_text(arguments: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def pptx_text_extract(arguments: Dict[str, Any]) -> Dict[str, Any]:
+    from pptx import Presentation
+
+    data = _read_path(arguments)
+    presentation = Presentation(io.BytesIO(data))
+    slides = []
+    for index, slide in enumerate(presentation.slides, start=1):
+        texts = []
+        for shape in slide.shapes:
+            if getattr(shape, "has_text_frame", False):
+                value = shape.text_frame.text.strip()
+                if value:
+                    texts.append(value)
+        slides.append({"index": index, "texts": texts})
+    joined = "\n\n".join(
+        "第 {} 页\n{}".format(item["index"], "\n".join(item["texts"])) for item in slides if item["texts"]
+    )
+    body = _text(joined)
+    return {
+        "slide_count": len(slides),
+        "slides": slides,
+        "text": body["text"],
+        "truncated": body["truncated"],
+    }
+
+
 TOOLS = {
     "pdf_text_extract": pdf_text_extract,
     "docx_text_extract": docx_text_extract,
     "xlsx_to_csv": xlsx_to_csv,
+    "pptx_text_extract": pptx_text_extract,
     "markdown_to_html": markdown_to_html,
     "html_to_text": html_to_text,
 }
