@@ -5,8 +5,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fra
 import { Pause, Square, Plus, X, LoaderCircle, Quote, Shield, ShieldCheck } from 'lucide-react';
 import type { Attachment, MessageQuote, RunStatus } from '../../shared/types';
 
-/** One entry in the composer palette: slash commands, research skills and tools share it. */
-type PaletteKind = 'command' | 'skill' | 'tool';
+/** One entry in the composer palette: research skills and tools share it. */
+type PaletteKind = 'skill' | 'tool';
 interface PaletteEntry {
   key: string;
   kind: PaletteKind;
@@ -19,35 +19,10 @@ interface PaletteEntry {
   search: string;
 }
 
-const COMMAND_ENTRIES: PaletteEntry[] = [
-  {
-    key: 'cmd:research',
-    kind: 'command',
-    label: '/research',
-    hint: '开始或继续研究流程',
-    insert: '/research ',
-    search: 'research researcher 研究 流程 开始 继续',
-  },
-  {
-    key: 'cmd:engine',
-    kind: 'command',
-    label: '/engine',
-    hint: '按 method.md 执行实验',
-    insert: '/engine ',
-    search: 'engine 实验 执行',
-  },
-  {
-    key: 'cmd:tools',
-    kind: 'command',
-    label: '/tools',
-    hint: '查看当前可用工具',
-    insert: '/tools ',
-    search: 'tools 工具 目录 列表',
-  },
-];
+/** Internal workflow tools stay out of the palette: users drive research through skills. */
+const HIDDEN_TOOL_CATEGORY = '研究流程';
 
 const SECTION_TITLES: Record<PaletteKind, string> = {
-  command: '命令',
   skill: '技能',
   tool: '工具',
 };
@@ -57,6 +32,7 @@ type CatalogEntry = {
   name: string;
   summary: string;
   tags: string[];
+  category?: string;
   scope?: string;
   available: boolean;
   reason?: string;
@@ -285,9 +261,11 @@ export function Composer({
   // no space yet. Once arguments follow, Enter sends as usual.
   const palette = useMemo<PaletteEntry[]>(
     () => [
-      ...COMMAND_ENTRIES,
       ...catalog.skills.map(skillEntry),
       ...catalog.tools
+        // Child-only tools and workflow plumbing (research_plan/checklist/job/delegate)
+        // are driven by the research flow, not picked by hand here.
+        .filter((tool) => tool.scope !== 'child' && tool.category !== HIDDEN_TOOL_CATEGORY)
         .map(toolEntry)
         .sort((a, b) => Number(a.unavailable ?? false) - Number(b.unavailable ?? false)),
     ],
@@ -452,7 +430,7 @@ export function Composer({
         {/* Main composer container */}
         <div className={`composer-container${isMultiline ? ' multiline' : ''}`}>
           {paletteOpen && (
-            <div className="composer-command-menu" role="listbox" aria-label="命令、技能与工具">
+            <div className="composer-command-menu" role="listbox" aria-label="技能与工具">
               {paletteMatches.map((entry, index) => (
                 <Fragment key={entry.key}>
                   {(index === 0 || paletteMatches[index - 1].kind !== entry.kind) && (
