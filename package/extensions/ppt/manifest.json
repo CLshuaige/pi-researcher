@@ -1,0 +1,6 @@
+{
+  "env": "ppt",
+  "requirements": "requirements.txt",
+  "modules": ["pptx", "bs4", "PIL"],
+  "python": ">=3.8"
+}

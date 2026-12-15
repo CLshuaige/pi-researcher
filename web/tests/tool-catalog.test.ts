@@ -7,6 +7,7 @@ import {
   MAX_PAGE_SIZE,
   parseTags,
   queryAdditions,
+  queryAddedSkills,
   queryTools,
   readSkillCatalog,
   readToolCatalog,
@@ -47,24 +48,22 @@ test('the shipped catalog is valid and covers the FDS tool', async () => {
   }
 });
 
-test('the shipped skill catalog lists the seven stage skills', async () => {
+test('the shipped skill catalog keeps the stock stages and adds our own skills', async () => {
   const catalog = await readSkillCatalog(root);
+  const stock = ['research-task', 'research-literature', 'research-hypothesis', 'research-method', 'research-experiment', 'research-report', 'research-review'];
   assert.deepEqual(
-    catalog.skills.map((skill) => skill.id),
-    [
-      'research-task',
-      'research-literature',
-      'research-hypothesis',
-      'research-method',
-      'research-experiment',
-      'research-report',
-      'research-review',
-    ],
+    catalog.skills.filter((skill) => skill.added !== true).map((skill) => skill.id),
+    stock,
   );
-  for (const skill of catalog.skills) {
+  const added = catalog.skills.filter((skill) => skill.added === true);
+  assert.deepEqual(added.map((skill) => skill.id), ['slides']);
+  for (const skill of stock.map((id) => catalog.skills.find((item) => item.id === id)!).concat(added)) {
     assert.ok(skill.name.trim(), `${skill.id} 缺少中文名称`);
     assert.ok(skill.tags.length, `${skill.id} 缺少标签`);
-    assert.ok(skill.availability?.path?.endsWith(`package/skills/${skill.id}/SKILL.md`));
+  }
+  for (const skill of catalog.skills) {
+    const expected = skill.added === true ? 'package/common-skills/slides/SKILL.md' : `package/skills/${skill.id}/SKILL.md`;
+    assert.ok(skill.availability?.path?.endsWith(expected), `${skill.id} 的实现路径不对`);
   }
 });
 
@@ -132,11 +131,33 @@ test('additions only return capabilities flagged added=true', async () => {
       'tool:xlsx_to_csv',
       'tool:markdown_to_html',
       'tool:html_to_text',
+      'tool:pptx_text_extract',
+      'tool:bio_sequence_stats',
+      'tool:bio_motif_search',
+      'tool:bio_reverse_complement',
+      'tool:bio_translate',
+      'tool:bio_protein_molecular_weight',
+      'tool:pptx_export',
+      'skill:slides',
     ],
   );
-  assert.equal(page.total, 6);
+  assert.equal(page.total, 14);
   assert.equal(page.items[0].name, '火灾仿真');
-  assert.deepEqual(page.kinds, [{ name: 'tool', count: 6 }]);
+  assert.deepEqual(page.kinds, [
+    { name: 'tool', count: 13 },
+    { name: 'skill', count: 1 },
+  ]);
+});
+
+test('the skills listing returns only newly added skills', async () => {
+  const catalog = await readSkillCatalog(root);
+  const page = queryAddedSkills(catalog.skills, { root });
+  assert.deepEqual(page.items.map((item) => `${item.kind}:${item.id}`), ['skill:slides']);
+  assert.equal(page.total, 1);
+  assert.equal(page.items[0].name, '演示文稿设计');
+  assert.deepEqual(queryAddedSkills(catalog.skills, { q: 'PPT' }).items.map((item) => item.id), ['slides']);
+  assert.equal(queryAddedSkills(catalog.skills, { q: '任务解析' }).total, 0);
+  assert.equal(queryAddedSkills(catalog.skills, { tags: ['版式'] }).total, 1);
 });
 
 test('additions mix tools and skills, filter by kind, tag and text, and paginate', () => {
@@ -183,7 +204,7 @@ test('the added flag must be a boolean when present', () => {
   );
 });
 
-test('SciToolWorld publishes the 2022 discipline dictionary and only the six curated tools', async () => {
+test('SciToolWorld publishes the 2022 discipline dictionary and the curated tool classifications', async () => {
   const { tools } = await readToolCatalog(root);
   const { items, taxonomy } = queryAdditions({ tools }, { root });
   assert.equal(tools.filter((entry) => !entry.added).length, 28);
@@ -234,6 +255,13 @@ test('SciToolWorld publishes the 2022 discipline dictionary and only the six cur
         ['Markdown', 'HTML', '表格渲染', '代码块'],
       ],
       ['html_to_text', 'office', 'text_extraction', ['HTML', '网页正文', '链接提取']],
+      ['pptx_text_extract', 'office', 'text_extraction', ['PPT', 'PPTX', '逐页读取']],
+      ['bio_sequence_stats', 'research', 'statistical_analysis', ['生物', 'DNA', '序列', 'GC含量']],
+      ['bio_motif_search', 'research', 'retrieval', ['生物', 'DNA', '基序', '序列检索']],
+      ['bio_reverse_complement', 'research', 'data_processing', ['生物', 'DNA', '序列', '反向互补']],
+      ['bio_translate', 'research', 'data_processing', ['生物', 'DNA', '蛋白质', '翻译']],
+      ['bio_protein_molecular_weight', 'research', 'algorithm', ['生物', '蛋白质', '分子量']],
+      ['pptx_export', 'office', 'document_generation', ['演示', 'PPT', '幻灯片', '导出']],
     ],
   );
   assert.deepEqual(items[0].classification, {
@@ -270,8 +298,8 @@ test('catalog text search covers both disciplines, aliases, tags and combined ke
       q,
     );
   }
-  assert.equal(queryAdditions({ tools }, { q: '办公' }).total, 5);
-  assert.equal(queryAdditions({ tools }, { q: '文本提取' }).total, 3);
+  assert.equal(queryAdditions({ tools }, { q: '办公' }).total, 7);
+  assert.equal(queryAdditions({ tools }, { q: '文本提取' }).total, 4);
   assert.equal(queryAdditions({ tools }, { q: '格式转换' }).total, 2);
   assert.equal(queryAdditions({ tools }, { q: '电子表格 xLsX' }).total, 1);
   assert.equal(queryAdditions({ tools }, { q: 'OCR' }).total, 0);
@@ -354,9 +382,9 @@ test('new disciplines and a second related discipline appear without changing th
   const view = (direction = 'all', type = 'all', q = '') =>
     filterCapabilities(entries, taxonomy, q, direction, type);
   const all = view();
-  assert.equal(all.total, 7);
+  assert.equal(all.total, 14);
   assert.equal(all.groups[0].id, 'office');
-  assert.equal(all.groups.flatMap((group) => group.cards).length, 7);
+  assert.equal(all.groups.flatMap((group) => group.cards).length, 14);
   assert.equal(all.groups.find((group) => group.id === '0707')?.cards[0].id, 'ocean_plot');
   assert.equal(view('0807').total, 2);
   assert.equal(view('0702').total, 1);

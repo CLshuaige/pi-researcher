@@ -8,15 +8,18 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolveFds } from '../fds/index.ts';
 import { catalogMatcher, catalogSearchText, taxonomy, type CatalogMetadata, type Taxonomy } from './taxonomy.ts';
+import { findManifestsSync, toolEnvStatus } from '../shared/tool-env.ts';
 
 export type ToolScope = 'main' | 'child' | 'both';
 
 export interface AvailabilityRule {
-  kind: 'always' | 'path' | 'plugin' | 'fds';
+  kind: 'always' | 'path' | 'plugin' | 'fds' | 'tool-env';
   /** Relative path used by `path` rules. */
   path?: string;
   /** npm package name used by `plugin` rules. */
   package?: string;
+  /** Environment name declared in an extension manifest.json, used by `tool-env` rules. */
+  env?: string;
 }
 
 export interface ToolEntry extends CatalogMetadata {
@@ -135,9 +138,10 @@ export function validateCatalog(value: unknown, source: 'tools' | 'skills' = 'to
     if (tool.classification !== undefined || (source === 'tools' && tool.added))
       validateClassification(tool, `${at} (${tool.id})`);
     const kind = tool.availability?.kind ?? 'always';
-    if (!['always', 'path', 'plugin', 'fds'].includes(kind)) fail(`${at}.availability.kind 未知：${kind}`);
+    if (!['always', 'path', 'plugin', 'fds', 'tool-env'].includes(kind)) fail(`${at}.availability.kind 未知：${kind}`);
     if (kind === 'path' && !tool.availability?.path) fail(`${at}.availability.path 缺失`);
     if (kind === 'plugin' && !tool.availability?.package) fail(`${at}.availability.package 缺失`);
+    if (kind === 'tool-env' && !tool.availability?.env) fail(`${at}.availability.env 缺失`);
   });
   return catalog;
 }
@@ -168,6 +172,14 @@ export function checkAvailability(root: string, tool: ToolEntry): { available: b
       } catch {
         return { available: false, reason: '未检测到 FDS 运行时（fds / fds.exe / FDS_BIN）' };
       }
+    case 'tool-env': {
+      const manifest = findManifestsSync(root).find((item) => item.env === rule.env);
+      if (!manifest) return { available: false, reason: `未找到工具环境 ${rule.env} 的 manifest.json` };
+      const status = toolEnvStatus(root, manifest);
+      return status.available
+        ? { available: true }
+        : { available: false, reason: status.reason ?? `工具环境 ${rule.env} 未就绪` };
+    }
   }
 }
 
@@ -248,7 +260,7 @@ export interface AdditionPage {
  * The full catalogs stay available through queryTools / readSkillCatalog.
  */
 export function queryAdditions(
-  catalogs: { tools: ToolEntry[]; skills?: ToolEntry[] },
+  catalogs: { tools?: ToolEntry[]; skills?: ToolEntry[] },
   options: AdditionQueryOptions = {},
 ): AdditionPage {
   const root = options.root ?? process.cwd();
@@ -260,7 +272,7 @@ export function queryAdditions(
   const kind = lower(options.kind ?? '');
 
   const added: { entry: ToolEntry; kind: AdditionKind }[] = [
-    ...catalogs.tools
+    ...(catalogs.tools ?? [])
       .filter((entry) => entry.added === true)
       .map((entry) => ({ entry, kind: 'tool' as const })),
     ...(catalogs.skills ?? [])
@@ -299,6 +311,11 @@ export function queryAdditions(
     categories: countFacets(byText.map((item) => item.entry.category)),
     kinds: countFacets(byText.map((item) => item.kind)),
   };
+}
+
+/** Newly added skills only (added=true), paginated like the tools catalog. */
+export function queryAddedSkills(skills: ToolEntry[], options: ToolQueryOptions = {}): AdditionPage {
+  return queryAdditions({ skills }, options);
 }
 
 /** `?tag=仿真&tag=科学计算` and `?tag=仿真,科学计算` are both accepted. */

@@ -144,7 +144,7 @@ export class PiBridge {
   // Main-session tool providers are independent of orchestration. Only providers
   // that drive the research lifecycle or launch its managed children are gated.
   private mainExtensionPaths(researchEnabled: boolean): string[] {
-    const bundled = ['fds', 'docs', 'catalog'];
+    const bundled = ['fds', 'docs', 'bio', 'ppt', 'catalog'];
     const plugins = [
       'pi-web-access/dist/index.js',
       '@duskmoon/pi-academic-search/src/index.ts',
@@ -246,6 +246,7 @@ export class PiBridge {
     await mkdir(join(cwd, '.pi'), { recursive: true });
     const agentDir = resolve(process.env.PI_CODING_AGENT_DIR || join(this.root, '.pi/agent'));
     const settingsManager = SettingsManager.create(cwd, agentDir);
+    const commonSkills = join(this.root, 'package/common-skills');
     const extensionPaths = this.mainExtensionPaths(s.researchEnabled);
     if (s.researchEnabled) await this.prepareResearchResources(cwd, settingsManager, extensionPaths);
     const loader = new DefaultResourceLoader({
@@ -256,7 +257,9 @@ export class PiBridge {
       noSkills: true,
       noPromptTemplates: true,
       additionalExtensionPaths: extensionPaths,
-      additionalSkillPaths: s.researchEnabled ? [join(this.root, 'package/skills')] : [],
+      additionalSkillPaths: s.researchEnabled
+        ? [commonSkills, join(this.root, 'package/skills')]
+        : [commonSkills],
       extensionFactories: [
         (pi) => {
           pi.on('project_trust', () => ({ trusted: 'yes', remember: false }));

@@ -13,6 +13,13 @@ function assertStandaloneTools(active: string[]) {
   for (const name of [
     'fds_simulate',
     'pdf_text_extract',
+    'pptx_export',
+    'pptx_text_extract',
+    'bio_motif_search',
+    'bio_protein_molecular_weight',
+    'bio_reverse_complement',
+    'bio_sequence_stats',
+    'bio_translate',
     'docx_text_extract',
     'xlsx_to_csv',
     'markdown_to_html',
@@ -50,7 +57,7 @@ test('plain turns keep their input at the SDK boundary and cannot wake the resea
         assert.equal(live.session.extensionRunner.getCommand('research'), undefined);
         assertStandaloneTools(live.session.getActiveToolNames());
         assert.ok(live.session.extensionRunner.getCommand('tools'));
-        assert.deepEqual(live.session.resourceLoader.getSkills().skills, []);
+        assert.deepEqual(live.session.resourceLoader.getSkills().skills.map((skill) => skill.name), ['slides']);
         assert.match(live.session.systemPrompt, /Research workflow is off/);
         t.mock.method(
           live.session,
@@ -103,6 +110,7 @@ test('plain turns keep their input at the SDK boundary and cannot wake the resea
   const research = await ensure(s);
   assert.notEqual(research.session, live.session);
   assertStandaloneTools(research.session.getActiveToolNames());
+  assert.ok(research.session.resourceLoader.getSkills().skills.some((skill) => skill.name === 'slides'));
   assert.ok(research.session.extensionRunner.getCommand('research'));
   t.mock.method(
     research.session,

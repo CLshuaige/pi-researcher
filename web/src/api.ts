@@ -158,7 +158,7 @@ export const api = {
     return request<CatalogPage>(`/tools${query ? `?${query}` : ''}`);
   },
   skills: () => request<{ items: CatalogEntry[]; total: number }>('/skills'),
-  /** New capabilities added on this branch (skills + tools); the full lists stay on /tools and /skills. */
+  /** New capabilities added on this branch (skills + tools); the combined list is paginated. */
   additions: (params: CatalogQuery & { kind?: 'tool' | 'skill' } = {}) => {
     const search = catalogQuery(params);
     const query = params.kind ? `${search ? `${search}&` : ''}kind=${params.kind}` : search;

@@ -1,0 +1,28 @@
+/* 项目路演主题 —— 与 pptx_export 的 pitch 主题配色保持一致 */
+:root {
+  --bg: #0e1117;
+  --fg: #f2f5f9;
+  --muted: #9aa7b8;
+  --accent: #f5a524;
+  --accent-soft: #2a2416;
+  --rule: #273040;
+  --font: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+}
+body { margin: 0; background: #07090d; font-family: var(--font); color: var(--fg); }
+.slide {
+  width: 1280px; height: 720px; margin: 24px auto; padding: 56px 72px;
+  box-sizing: border-box; background: var(--bg); display: flex; flex-direction: column;
+}
+.slide[data-layout="cover"] { justify-content: center; background: radial-gradient(1200px 600px at 15% 20%, #2a2416 0%, #0e1117 60%); }
+h1 { font-size: 42px; line-height: 1.22; margin: 0 0 18px; font-weight: 800; color: #fff; }
+.slide[data-layout="cover"] h1 { font-size: 64px; }
+h2 { font-size: 24px; color: var(--muted); font-weight: 500; margin: 0 0 26px; }
+ul { font-size: 22px; line-height: 1.7; margin: 0; padding-left: 24px; }
+li { margin-bottom: 10px; }
+li::marker { color: var(--accent); }
+blockquote { font-size: 30px; border-left: 6px solid var(--accent); padding-left: 22px; margin: 0; color: #fff; }
+table { width: 100%; border-collapse: collapse; font-size: 17px; color: var(--fg); }
+th { background: var(--accent-soft); text-align: left; }
+th, td { padding: 9px 13px; border-bottom: 1px solid var(--rule); }
+img { max-width: 100%; max-height: 460px; object-fit: contain; border-radius: 6px; }
+footer { margin-top: auto; font-size: 13px; color: var(--muted); border-top: 1px solid var(--rule); padding-top: 8px; }

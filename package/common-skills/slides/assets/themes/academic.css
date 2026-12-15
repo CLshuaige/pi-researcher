@@ -1,0 +1,31 @@
+/* 学术答辩主题 —— 与 pptx_export 的 academic 主题配色保持一致 */
+:root {
+  --bg: #ffffff;
+  --fg: #1a2233;
+  --muted: #5b6779;
+  --accent: #1f4e8c;
+  --accent-soft: #e8eff9;
+  --rule: #d9e2ef;
+  --font: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+}
+body { margin: 0; background: #eef2f7; font-family: var(--font); color: var(--fg); }
+.slide {
+  width: 1280px; height: 720px; margin: 24px auto; padding: 56px 72px;
+  box-sizing: border-box; background: var(--bg); display: flex; flex-direction: column;
+  box-shadow: 0 8px 28px #0d1b2a1a;
+}
+.slide[data-layout="cover"] { justify-content: center; background: linear-gradient(135deg, #ffffff 0%, var(--accent-soft) 100%); }
+.slide[data-layout="cover"]::after { content: ""; width: 120px; height: 6px; background: var(--accent); margin-top: 28px; }
+h1 { font-size: 40px; line-height: 1.25; margin: 0 0 20px; font-weight: 700; }
+.slide[data-layout="cover"] h1 { font-size: 60px; }
+h2 { font-size: 26px; color: var(--muted); font-weight: 500; margin: 0 0 28px; }
+.subtitle { font-size: 22px; color: var(--muted); }
+ul { font-size: 22px; line-height: 1.7; margin: 0; padding-left: 26px; }
+li { margin-bottom: 12px; }
+li::marker { color: var(--accent); }
+blockquote { font-size: 30px; border-left: 6px solid var(--accent); padding-left: 24px; margin: 0; color: var(--fg); }
+table { width: 100%; border-collapse: collapse; font-size: 18px; }
+th { background: var(--accent-soft); text-align: left; }
+th, td { padding: 10px 14px; border-bottom: 1px solid var(--rule); }
+img { max-width: 100%; max-height: 460px; object-fit: contain; }
+footer { margin-top: auto; font-size: 14px; color: var(--muted); border-top: 1px solid var(--rule); padding-top: 10px; }

@@ -30,8 +30,9 @@ import {
   hasWorkspaceOverride,
   type ConfigKey,
 } from './config.ts';
-import { parseTags, queryAdditions, queryTools, readToolCatalog } from './tool-catalog.ts';
-import { presentEntry, readSkillCatalog } from '../../package/extensions/catalog/core.ts';
+import { parseTags, queryAdditions, queryAddedSkills, queryTools, readToolCatalog } from './tool-catalog.ts';
+import { readSkillCatalog } from '../../package/extensions/catalog/core.ts';
+import { ensureToolEnv, findManifestsSync, toolEnvStatus } from '../../package/extensions/shared/tool-env.ts';
 
 const defaultResearchModel = 'blsc/Kimi-K3.1-Pro';
 
@@ -140,17 +141,25 @@ export async function createApp(root: string, dataDir: string) {
       res.status(500).json({ error: readableError(error) });
     }
   });
-  // 技能目录：与工具目录同源，供输入框的“能力面板”合并展示。
-  app.get(`${API_PREFIX}/skills`, async (_req, res) => {
+  // 新增技能目录：只返回本分支新增的 skill（added=true），支持分页、模糊搜索与标签筛选。
+  app.get(`${API_PREFIX}/skills`, async (req, res) => {
     try {
       const catalog = await readSkillCatalog(root);
-      const items = catalog.skills.map((skill) => presentEntry(root, skill));
-      res.set('Cache-Control', 'no-store').json({ items, total: items.length });
+      res.set('Cache-Control', 'no-store').json(
+        queryAddedSkills(catalog.skills, {
+          q: typeof req.query.q === 'string' ? req.query.q : '',
+          tags: parseTags(req.query.tag),
+          category: typeof req.query.category === 'string' ? req.query.category : undefined,
+          page: req.query.page,
+          pageSize: req.query.pageSize,
+          root,
+        }),
+      );
     } catch (error) {
       res.status(500).json({ error: readableError(error) });
     }
   });
-  // 新增能力目录：只返回本分支新增的 skill 与 tool（目录里 added=true 的条目），独立于全量 /tools、/skills。
+  // 新增能力目录：只返回本分支新增的 skill 与 tool（目录里 added=true 的条目），独立于 /tools、/skills。
   app.get(`${API_PREFIX}/additions`, async (req, res) => {
     try {
       const [tools, skills] = await Promise.all([readToolCatalog(root), readSkillCatalog(root)]);
@@ -169,6 +178,29 @@ export async function createApp(root: string, dataDir: string) {
           },
         ),
       );
+    } catch (error) {
+      res.status(500).json({ error: readableError(error) });
+    }
+  });
+  // 工具环境：.pi/tool-envs 下各 Python 工具环境的状态与手动安装（首次调用工具时也会自动安装）。
+  app.get(`${API_PREFIX}/tool-envs`, async (_req, res) => {
+    try {
+      const items = findManifestsSync(root).map((manifest) => ({
+        extension: manifest.extension,
+        modules: manifest.modules,
+        ...toolEnvStatus(root, manifest),
+      }));
+      res.set('Cache-Control', 'no-store').json({ items, total: items.length });
+    } catch (error) {
+      res.status(500).json({ error: readableError(error) });
+    }
+  });
+  app.post(`${API_PREFIX}/tool-envs/:env/install`, async (req, res) => {
+    try {
+      const manifest = findManifestsSync(root).find((item) => item.env === req.params.env);
+      if (!manifest) return res.status(404).json({ error: `未知的工具环境：${req.params.env}` });
+      const result = await ensureToolEnv(root, manifest, { force: req.body?.force === true });
+      res.json(result);
     } catch (error) {
       res.status(500).json({ error: readableError(error) });
     }
