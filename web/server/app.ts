@@ -19,7 +19,7 @@ import {
   resolveFileReference,
 } from './files.ts';
 import type { Attachment, ModelOption } from '../shared/types.ts';
-import { parseQuote, parseQuotes } from './messages.ts';
+import { parseCapabilities, parseQuote, parseQuotes } from './messages.ts';
 import {
   syncRuntimeConfig,
   CONFIG_KEYS,
@@ -415,7 +415,8 @@ export async function createApp(root: string, dataDir: string) {
         throw Object.assign(new Error('请输入消息或添加附件'), { status: 400 });
       const quotes = parseQuotes(req.body.quotes, s.messages);
       const quote = quotes?.length ? undefined : parseQuote(req.body.quote, s.messages);
-      return service.send(s, text, files, quote, quotes, requestId);
+      const capabilities = await parseCapabilities(root, req.body.capabilities);
+      return service.send(s, text, files, quote, quotes, requestId, capabilities);
     });
     res.status(202).json(service.store.public(s));
   });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { capabilities, filterCapabilities } from '../src/lib/capabilities.ts';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -203,6 +204,224 @@ test('the added flag must be a boolean when present', () => {
     /added/,
   );
   assert.doesNotThrow(() =>
-    validateCatalog({ version: 1, tools: [{ ...tool('a', 'A', ['x']), added: true }] }),
+    validateCatalog({
+      version: 1,
+      tools: [
+        {
+          ...tool('a', 'A', ['x', 'y']),
+          added: true,
+          classification: { domain: 'office', toolType: 'format_conversion' },
+        },
+      ],
+    }),
+  );
+});
+
+test('SciToolWorld publishes the 2022 discipline dictionary and the curated tool classifications', async () => {
+  const { tools } = await readToolCatalog(root);
+  const { items, taxonomy } = queryAdditions({ tools }, { root, pageSize: 100 });
+  assert.equal(tools.filter((entry) => !entry.added).length, 28);
+  assert.equal(Object.keys(taxonomy.fields).length, 14);
+  assert.equal(Object.keys(taxonomy.disciplines).length, 117);
+  for (const code of Object.keys(taxonomy.disciplines)) {
+    assert.match(code, /^\d{2}[0-4]\d$/);
+    assert.ok(taxonomy.fields[code.slice(0, 2)]);
+  }
+  assert.equal(taxonomy.disciplines['0837'], '安全科学与工程');
+  assert.equal(taxonomy.disciplines['0807'], '动力工程及工程热物理');
+  assert.equal(taxonomy.disciplines['0707'], '海洋科学');
+  assert.deepEqual(Object.values(taxonomy.toolTypes), [
+    '仿真',
+    '算法',
+    '建模',
+    '机器学习',
+    '数据获取',
+    '数据处理',
+    '统计分析',
+    '可视化',
+    '检索',
+    '文本提取',
+    '格式转换',
+    '文档生成',
+  ]);
+  assert.deepEqual(
+    items.map(({ id, classification, tags }) => [
+      id,
+      classification?.domain,
+      classification?.toolType,
+      tags,
+    ]),
+    [
+      [
+        'fds_simulate',
+        'research',
+        'simulation',
+        ['FDS', 'CFD', '火灾动力学', '烟气输运', '热传递'],
+      ],
+      ['pdf_text_extract', 'office', 'text_extraction', ['PDF', '文字层', '分页读取']],
+      ['docx_text_extract', 'office', 'text_extraction', ['Word', 'DOCX', '段落提取', '表格提取']],
+      ['xlsx_to_csv', 'office', 'format_conversion', ['Excel', 'XLSX', 'CSV', '工作表']],
+      [
+        'markdown_to_html',
+        'office',
+        'format_conversion',
+        ['Markdown', 'HTML', '表格渲染', '代码块'],
+      ],
+      ['html_to_text', 'office', 'text_extraction', ['HTML', '网页正文', '链接提取']],
+      ['pptx_text_extract', 'office', 'text_extraction', ['PPT', 'PPTX', '逐页读取']],
+      ['pdf_tables_extract', 'office', 'text_extraction', ['PDF', '表格提取', '数据提取']],
+      ['pdf_render_pages', 'office', 'format_conversion', ['PDF', '页面渲染', '图片导出']],
+      ['pdf_merge', 'office', 'format_conversion', ['PDF', '合并', '页面整理']],
+      ['pdf_extract_pages', 'office', 'format_conversion', ['PDF', '拆分', '页面提取']],
+      ['docx_to_html', 'office', 'format_conversion', ['Word', 'DOCX', 'HTML']],
+      ['docx_from_markdown', 'office', 'document_generation', ['Word', 'DOCX', 'Markdown', '排版生成']],
+      ['xlsx_sheets', 'office', 'text_extraction', ['Excel', 'XLSX', '工作表', '只读预览']],
+      ['csv_to_xlsx', 'office', 'format_conversion', ['CSV', 'Excel', 'XLSX']],
+      ['pptx_details_extract', 'office', 'text_extraction', ['PPT', 'PPTX', '表格', '备注提取']],
+      ['pdf_inspect', 'office', 'text_extraction', ['PDF', '元数据', '文档信息']],
+      ['doc_to_markdown', 'office', 'format_conversion', ['Markdown', 'DOCX', 'PDF', '多格式']],
+      ['html_to_pdf', 'office', 'format_conversion', ['HTML', 'PDF', '导出']],
+      ['docx_to_pdf', 'office', 'format_conversion', ['Word', 'DOCX', 'PDF', '转换']],
+      ['image_ocr', 'office', 'text_extraction', ['OCR', '图片识别', '文字提取']],
+      ['pdf_ocr_text', 'office', 'text_extraction', ['PDF', 'OCR', '扫描件', '文字识别']],
+      ['bio_sequence_stats', 'research', 'statistical_analysis', ['生物', 'DNA', '序列', 'GC含量']],
+      ['bio_motif_search', 'research', 'retrieval', ['生物', 'DNA', '基序', '序列检索']],
+      ['bio_reverse_complement', 'research', 'data_processing', ['生物', 'DNA', '序列', '反向互补']],
+      ['bio_translate', 'research', 'data_processing', ['生物', 'DNA', '蛋白质', '翻译']],
+      ['bio_protein_molecular_weight', 'research', 'algorithm', ['生物', '蛋白质', '分子量']],
+      ['pptx_export', 'office', 'document_generation', ['演示', 'PPT', '幻灯片', '导出']],
+    ],
+  );
+  assert.deepEqual(items[0].classification, {
+    domain: 'research',
+    primaryDiscipline: '0837',
+    relatedDisciplines: ['0807'],
+    toolType: 'simulation',
+  });
+  assert.deepEqual(items[0].aliases, ['计算流体力学', '火灾模拟', '消防工程']);
+});
+
+test('catalog text search covers both disciplines, aliases, tags and combined keywords', async () => {
+  const { tools } = await readToolCatalog(root);
+  for (const q of [
+    'cfD',
+    ' FDS ',
+    '计算流体力学',
+    '消防工程',
+    '火灾模拟',
+    '安全科学与工程',
+    '动力工程及工程热物理',
+    '0807',
+    '0837',
+    '工学 CFD',
+    '仿真 烟气输运',
+  ]) {
+    assert.deepEqual(
+      queryAdditions({ tools }, { q }).items.map((entry) => entry.id),
+      ['fds_simulate'],
+      q,
+    );
+    assert.ok(
+      queryTools(tools, { q }).items.some((entry) => entry.id === 'fds_simulate'),
+      q,
+    );
+  }
+  assert.equal(queryAdditions({ tools }, { q: '办公' }).total, 22);
+  assert.equal(queryAdditions({ tools }, { q: '文本提取' }).total, 10);
+  assert.equal(queryAdditions({ tools }, { q: '格式转换' }).total, 10);
+  assert.equal(queryAdditions({ tools }, { q: '电子表格 xLsX' }).total, 1);
+  assert.equal(queryAdditions({ tools }, { q: 'OCR' }).total, 2);
+});
+
+test('validation rejects malformed classifications and misleading labels on listed tools', () => {
+  const research = { domain: 'research', primaryDiscipline: '0837', toolType: 'simulation' };
+  const validate = (overrides: object) =>
+    validateCatalog({
+      version: 1,
+      tools: [
+        {
+          ...tool('example', '测试', ['FDS', 'CFD']),
+          added: true,
+          classification: research,
+          ...overrides,
+        },
+      ],
+    });
+  assert.doesNotThrow(() =>
+    validate({ classification: { ...research, relatedDisciplines: ['0807', '0801'] } }),
+  );
+  for (const classification of [
+    undefined,
+    null,
+    {},
+    { ...research, domain: 'science' },
+    { ...research, toolType: '仿真' },
+    { ...research, toolType: 'toString' },
+    { ...research, toolType: undefined },
+    { ...research, domain: 'office' },
+    { domain: 'office', toolType: 'retrieval', relatedDisciplines: [] },
+    ...[undefined, 837, '837', '0000', '0854', '安全科学与工程'].map((primaryDiscipline) => ({
+      ...research,
+      primaryDiscipline,
+    })),
+    ...['0807', null, ['0000'], ['0837'], ['0807', '0807'], ['0807', '0801', '0802']].map(
+      (relatedDisciplines) => ({ ...research, relatedDisciplines }),
+    ),
+  ]) {
+    assert.throws(
+      () => validate({ classification }),
+      /classification|办公工具/,
+      JSON.stringify(classification),
+    );
+  }
+  for (const tags of [
+    ['x'],
+    ['1', '2', '3', '4', '5', '6'],
+    ['CFD', 'cfd'],
+    ['x', ' y'],
+    ['x', '科研'],
+    ['x', '仿真'],
+    ['x', '办公'],
+    ['x', '安全科学与工程'],
+  ]) {
+    assert.throws(() => validate({ tags }), /tags/);
+  }
+  for (const aliases of ['火灾', [null], [' '], ['CFD', 'cfd']]) {
+    assert.throws(() => validate({ aliases }), /aliases/);
+  }
+});
+
+test('new disciplines and a second related discipline appear without changing the UI', async () => {
+  const { tools } = await readToolCatalog(root);
+  const next: ToolEntry = {
+    ...tool('ocean_plot', '剖面图', ['NetCDF', '剖面绘图']),
+    added: true,
+    classification: {
+      domain: 'research',
+      primaryDiscipline: '0707',
+      relatedDisciplines: ['0807', '0702'],
+      toolType: 'visualization',
+    },
+  };
+  const { items, taxonomy } = queryAdditions(
+    validateCatalog({ version: 1, tools: [...tools, next] }),
+    { pageSize: 100 },
+  );
+  const entries = capabilities(items, taxonomy);
+  const view = (direction = 'all', type = 'all', q = '') =>
+    filterCapabilities(entries, taxonomy, q, direction, type);
+  const all = view();
+  assert.equal(all.total, 29);
+  assert.equal(all.groups[0].id, 'office');
+  assert.equal(all.groups.flatMap((group) => group.cards).length, 29);
+  assert.equal(all.groups.find((group) => group.id === '0707')?.cards[0].id, 'ocean_plot');
+  assert.equal(view('0807').total, 2);
+  assert.equal(view('0702').total, 1);
+  assert.equal(view('0807', 'visualization').total, 1);
+  assert.equal(view('0807', 'visualization').types.find(({ id }) => id === 'simulation')?.count, 1);
+  assert.equal(view('office', 'all', '物理学').total, 0);
+  assert.equal(
+    view('office', 'all', '物理学').directions.find(({ id }) => id === '0707')?.count,
+    1,
   );
 });

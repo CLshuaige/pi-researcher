@@ -9,6 +9,24 @@ import { ResearchService } from '../server/service.ts';
 import { SessionStore } from '../server/store.ts';
 import { isResearchWaiting } from '../shared/types.ts';
 
+function assertStandaloneTools(active: string[]) {
+  for (const name of [
+    'fds_simulate',
+    'pdf_text_extract',
+    'pptx_export',
+    'pptx_text_extract',
+    'bio_motif_search',
+    'bio_protein_molecular_weight',
+    'bio_reverse_complement',
+    'bio_sequence_stats',
+    'bio_translate',
+    'docx_text_extract',
+    'xlsx_to_csv',
+    'markdown_to_html',
+    'html_to_text',
+  ]) assert.ok(active.includes(name), `Missing standalone tool: ${name}`);
+}
+
 test('plain turns keep their input at the SDK boundary and cannot wake the researcher', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'pi-mode-'));
   const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -37,7 +55,9 @@ test('plain turns keep their input at the SDK boundary and cannot wake the resea
       const live = await ensure(...args);
       if (calls.length === 0) {
         assert.equal(live.session.extensionRunner.getCommand('research'), undefined);
-        assert.deepEqual(live.session.resourceLoader.getSkills().skills, []);
+        assertStandaloneTools(live.session.getActiveToolNames());
+        assert.ok(live.session.extensionRunner.getCommand('tools'));
+        assert.deepEqual(live.session.resourceLoader.getSkills().skills.map((skill) => skill.name), ['slides']);
         assert.match(live.session.systemPrompt, /Research workflow is off/);
         t.mock.method(
           live.session,
@@ -89,6 +109,8 @@ test('plain turns keep their input at the SDK boundary and cannot wake the resea
   // A normal research send still dispatches the registered slash command.
   const research = await ensure(s);
   assert.notEqual(research.session, live.session);
+  assertStandaloneTools(research.session.getActiveToolNames());
+  assert.ok(research.session.resourceLoader.getSkills().skills.some((skill) => skill.name === 'slides'));
   assert.ok(research.session.extensionRunner.getCommand('research'));
   t.mock.method(
     research.session,
@@ -104,5 +126,8 @@ test('plain turns keep their input at the SDK boundary and cannot wake the resea
   assert.deepEqual(calls.at(-1), { text: '/research -- 研究问题', expand: true, steer: undefined });
   await service.setResearchEnabled(s, false);
   assert.equal(calls.at(-1)?.text, '/research stop');
-  assert.equal((await ensure(s)).session.extensionRunner.getCommand('research'), undefined);
+  const plainAgain = (await ensure(s)).session;
+  assert.equal(plainAgain.extensionRunner.getCommand('research'), undefined);
+  assertStandaloneTools(plainAgain.getActiveToolNames());
+  assert.ok(!plainAgain.getActiveToolNames().includes('research_checklist'));
 });

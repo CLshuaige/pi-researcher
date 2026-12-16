@@ -4,6 +4,7 @@ import { SettingsDialog } from './SettingsDialog';
 import {
   Plus,
   PanelLeftClose,
+  LayoutGrid,
   House,
   History,
   FlaskConical,
@@ -162,6 +163,9 @@ export function Sidebar({
   onNew,
   creating,
   onCollapse,
+  onOpenLibrary,
+  libraryOpen,
+  libraryDisabled,
   onRename,
   onDelete,
   onOpenSettings,
@@ -174,6 +178,9 @@ export function Sidebar({
   onNew: () => void;
   creating: boolean;
   onCollapse: () => void;
+  onOpenLibrary: () => void;
+  libraryOpen: boolean;
+  libraryDisabled: boolean;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onOpenSettings: () => void;
@@ -220,10 +227,19 @@ export function Sidebar({
           首页
         </button>
         <button
-          className="nav-item active"
-          onClick={() =>
-            document.querySelector('.history-list')?.scrollIntoView({ block: 'nearest' })
-          }
+          className={`nav-item${libraryOpen ? ' active' : ''}`}
+          aria-current={libraryOpen ? 'page' : undefined}
+          disabled={libraryDisabled}
+          onClick={onOpenLibrary}
+        >
+          <LayoutGrid size={18} /> SciToolWorld
+        </button>
+        <button
+          className={`nav-item${libraryOpen ? '' : ' active'}`}
+          onClick={() => {
+            if (libraryOpen && activeId) onSelect(activeId);
+            document.querySelector('.history-list')?.scrollIntoView({ block: 'nearest' });
+          }}
         >
           <History size={18} />
           研究历史
@@ -239,7 +255,7 @@ export function Sidebar({
                   <HistoryItem
                     key={s.id}
                     session={s}
-                    active={activeId === s.id}
+                    active={!libraryOpen && activeId === s.id}
                     onSelect={() => onSelect(s.id)}
                     onRename={onRename}
                     onDelete={onDelete}
@@ -251,7 +267,7 @@ export function Sidebar({
 
         <div className="history-group-label">探索格悟</div>
         <button
-          className={`history-item${activeId === 'demo' ? ' active' : ''}`}
+          className={`history-item${!libraryOpen && activeId === 'demo' ? ' active' : ''}`}
           onClick={() => onSelect('demo')}
         >
           <FlaskConical size={15} />

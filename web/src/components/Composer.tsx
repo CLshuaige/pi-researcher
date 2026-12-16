@@ -1,74 +1,79 @@
+import { createPortal } from 'react-dom';
 import { Button } from './ui/Button';
 import { FileIcon } from './FileIcon';
 import { api } from '../api';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment } from 'react';
-import { Pause, Square, Plus, X, LoaderCircle, Quote, Shield, ShieldCheck } from 'lucide-react';
-import type { Attachment, MessageQuote, RunStatus } from '../../shared/types';
+import { upgradeSingleToolDraft, type Capability, type CapabilityCatalog } from '../lib/capabilities';
+import { CapabilityIcon, CapabilityLibrary } from './CapabilityLibrary';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  Fragment,
+} from 'react';
+import {
+  LayoutGrid,
+  Pause,
+  Square,
+  Plus,
+  X,
+  LoaderCircle,
+  Quote,
+  Shield,
+  ShieldCheck,
+} from 'lucide-react';
+import type { Attachment, CapabilitySelection, MessageQuote, RunStatus } from '../../shared/types';
 
-/** One entry in the composer palette: research skills and tools share it. */
-type PaletteKind = 'skill' | 'tool';
-interface PaletteEntry {
-  key: string;
-  kind: PaletteKind;
-  label: string;
-  hint: string;
-  /** Text inserted into the composer when picked; absent means the entry is unavailable. */
-  insert?: string;
-  unavailable?: boolean;
-  reason?: string;
-  search: string;
+function CapabilityChips({
+  entries,
+  location,
+  disabled,
+  onRemove,
+  containerRef,
+}: {
+  entries: Capability[];
+  location: 'inline' | 'bottom';
+  disabled: boolean;
+  onRemove: (key: string) => void;
+  containerRef?: React.Ref<HTMLDivElement>;
+}) {
+  if (!entries.length) return null;
+  const label = location === 'inline' ? '正文开头' : '底部';
+  return (
+    <div
+      ref={containerRef}
+      className={`capability-chips ${location}-capabilities`}
+      role="group"
+      aria-label={`${label}已选工具`}
+    >
+      {entries.map((entry) => (
+        <span className="composer-capability" key={entry.key} title={entry.name}>
+          <button
+            type="button"
+            className="capability-remove"
+            aria-label={`移除${label}标签：${entry.name}`}
+            disabled={disabled}
+            onClick={() => onRemove(entry.key)}
+            title={`移除 ${entry.name}`}
+          >
+            <CapabilityIcon entry={entry} size={15} />
+            <X className="capability-cross" size={15} aria-hidden="true" />
+          </button>
+          <span>{entry.name}</span>
+        </span>
+      ))}
+    </div>
+  );
 }
 
-/** Internal workflow tools stay out of the palette: users drive research through skills. */
-const HIDDEN_TOOL_CATEGORY = '研究流程';
-
-const SECTION_TITLES: Record<PaletteKind, string> = {
-  skill: '技能',
-  tool: '工具',
-};
-
-type CatalogEntry = {
-  id: string;
-  name: string;
-  summary: string;
-  tags: string[];
-  category?: string;
-  scope?: string;
-  available: boolean;
-  reason?: string;
-};
-
-function skillEntry(skill: CatalogEntry): PaletteEntry {
-  return {
-    key: `skill:${skill.id}`,
-    kind: 'skill',
-    label: skill.name,
-    hint: skill.available ? skill.summary : `${skill.summary}（不可用：${skill.reason ?? '未安装'}）`,
-    insert: skill.available ? `请按「${skill.name}」技能开展研究：` : undefined,
-    unavailable: !skill.available,
-    reason: skill.reason,
-    search: `${skill.id} ${skill.name} ${skill.summary} ${skill.tags.join(' ')}`.toLowerCase(),
-  };
-}
-
-function toolEntry(tool: CatalogEntry): PaletteEntry {
-  const scopeNote = tool.scope === 'child' ? '仅研究子任务内可用' : '';
-  const details = [tool.id, ...tool.tags].join(' · ');
-  return {
-    key: `tool:${tool.id}`,
-    kind: 'tool',
-    label: tool.name,
-    hint: tool.available
-      ? `${details}${scopeNote ? ` · ${scopeNote}` : ''}`
-      : `${details} · 不可用：${tool.reason ?? '未安装'}`,
-    insert: tool.available ? `请使用「${tool.name}」(${tool.id}) 完成：` : undefined,
-    unavailable: !tool.available,
-    reason: tool.reason,
-    search: `${tool.id} ${tool.name} ${tool.summary} ${tool.tags.join(' ')}`.toLowerCase(),
-  };
-}
+const emptySelection: CapabilitySelection = { selected: [], removed: [] };
 
 export function Composer({
+  catalog,
+  libraryTarget,
+  onLibraryChange,
   sessionId,
   researchEnabled,
   onResearchChange,
@@ -90,6 +95,9 @@ export function Composer({
   reportError,
   onPreviewFile,
 }: {
+  catalog: CapabilityCatalog;
+  libraryTarget: HTMLDivElement | null;
+  onLibraryChange: (open: boolean) => void;
   sessionId: string;
   researchEnabled: boolean;
   onResearchChange: (enabled: boolean) => Promise<void>;
@@ -109,6 +117,7 @@ export function Composer({
     files: Attachment[],
     quote?: MessageQuote,
     quotes?: MessageQuote[],
+    selection?: CapabilitySelection,
   ) => Promise<void>;
   /** Sends a slash command (for example `/tools`) instead of a chat message. */
   onCommand?: (command: string) => Promise<void>;
@@ -118,7 +127,12 @@ export function Composer({
   onPreviewFile?: (path: string, name: string) => void;
 }) {
   // Keep the one draft locally while switching history or refreshing.
-  const [savedDraft] = useState<{ text: string; files: Attachment[] }>(() => {
+  const [savedDraft] = useState<{
+    text: string;
+    files: Attachment[];
+    capabilityKey?: string; // Drafts saved by the single-selection composer.
+    selection?: CapabilitySelection;
+  }>(() => {
     if (draft) {
       try {
         const saved = JSON.parse(localStorage.getItem(`gewu-draft-${sessionId}`) || 'null');
@@ -127,33 +141,25 @@ export function Composer({
     }
     return { text: '', files: initialFiles };
   });
-  const [text, setText] = useState(savedDraft.text);
+  const [text, setText] = useState(() =>
+    savedDraft.capabilityKey
+      ? upgradeSingleToolDraft(savedDraft.text, savedDraft.capabilityKey)
+      : savedDraft.text,
+  );
   const [files, setFiles] = useState<Attachment[]>(savedDraft.files);
   const [commandIndex, setCommandIndex] = useState(0);
   const [commandDismissed, setCommandDismissed] = useState(false);
-  const [catalog, setCatalog] = useState<{ skills: CatalogEntry[]; tools: CatalogEntry[] }>({
-    skills: [],
-    tools: [],
-  });
-  // Loaded once: only capabilities added on this branch (GET /studioapi/additions) appear here.
-  useEffect(() => {
-    let cancelled = false;
-    void api
-      .additions({ pageSize: 100 })
-      .then((page) => {
-        if (cancelled) return;
-        setCatalog({
-          tools: page.items.filter((item) => item.kind === 'tool'),
-          skills: page.items.filter((item) => item.kind === 'skill'),
-        });
-      })
-      .catch(() => {
-        /* nothing added yet or the catalog is unreachable: the palette stays empty */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const { entries, byKey } = catalog;
+  const [selection, setSelection] = useState<CapabilitySelection>(
+    savedDraft.selection ??
+      (savedDraft.capabilityKey
+        ? { selected: [savedDraft.capabilityKey], removed: [] }
+        : emptySelection),
+  );
+  const selected = useMemo(
+    () => selection.selected.flatMap((key) => byKey.get(key) ?? []),
+    [selection, byKey],
+  );
   useEffect(() => {
     if (!draft) {
       try {
@@ -162,9 +168,9 @@ export function Composer({
       return;
     }
     try {
-      localStorage.setItem(`gewu-draft-${sessionId}`, JSON.stringify({ text, files }));
+      localStorage.setItem(`gewu-draft-${sessionId}`, JSON.stringify({ text, files, selection }));
     } catch {}
-  }, [draft, sessionId, text, files]);
+  }, [draft, sessionId, text, files, selection]);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [autoMode, setAutoMode] = useState(true);
@@ -210,6 +216,14 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null);
   const editorRoot = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const inlineCard = useRef<HTMLDivElement>(null);
+  const revealEditedEnd = useRef(false);
+  const wasBrowsing = useRef(false);
+  useLayoutEffect(() => {
+    if (libraryTarget) libraryTarget.focus();
+    else if (wasBrowsing.current) input.current?.focus({ preventScroll: true });
+    wasBrowsing.current = !!libraryTarget;
+  }, [libraryTarget]);
   const appliedFocus = useRef(0);
   useLayoutEffect(() => {
     if (focusRequest <= appliedFocus.current || busy || uploading || !connected) return;
@@ -225,24 +239,50 @@ export function Composer({
   const resizeInput = useCallback(() => {
     const field = input.current;
     if (!field) return;
-    const scrollTop = field.scrollTop;
+    const chips = inlineCard.current;
+    const scroller = chips?.parentElement ?? field;
+    const scrollTop = scroller.scrollTop;
+    // A first-line indent can only make room for one row of chips.
+    const fitsInline =
+      chips &&
+      chips.offsetWidth <= field.clientWidth * 0.7 &&
+      chips.offsetHeight <= parseFloat(getComputedStyle(field).lineHeight);
+    chips?.classList.toggle('fits-inline', Boolean(fitsInline));
+    field.style.textIndent = fitsInline ? `${chips.offsetWidth + 7}px` : '';
     field.style.height = '0px';
     if (field.value) field.style.height = `${field.scrollHeight}px`;
-    field.scrollTop = scrollTop;
+    // New templates start at the top; typing or pasting at the end follows the caret.
+    scroller.scrollTop =
+      revealEditedEnd.current && inlineCard.current ? scroller.scrollHeight : scrollTop;
+    revealEditedEnd.current = false;
   }, []);
-  useLayoutEffect(resizeInput, [text, resizeInput]);
+  useLayoutEffect(resizeInput, [text, selected, libraryTarget, resizeInput]);
+  useLayoutEffect(() => {
+    if (selected.length && !libraryTarget) inlineCard.current?.parentElement?.scrollTo(0, 0);
+  }, [selected, libraryTarget]);
   useEffect(() => {
     const field = input.current;
     if (!field) return;
+    const card = inlineCard.current;
     let width = field.clientWidth;
+    let cardWidth = card?.offsetWidth;
+    let cardHeight = card?.offsetHeight;
     const observer = new ResizeObserver(() => {
-      if (width === field.clientWidth) return;
+      if (
+        width === field.clientWidth &&
+        cardWidth === card?.offsetWidth &&
+        cardHeight === card?.offsetHeight
+      )
+        return;
+      cardWidth = card?.offsetWidth;
+      cardHeight = card?.offsetHeight;
       width = field.clientWidth;
       resizeInput();
     });
     observer.observe(field);
+    if (card) observer.observe(card);
     return () => observer.disconnect();
-  }, [resizeInput]);
+  }, [resizeInput, selected]);
   useEffect(() => {
     if (quote || quotes?.length) input.current?.focus();
   }, [quote, quotes]);
@@ -262,40 +302,59 @@ export function Composer({
   const hasAttachments = files.length > 0;
   const hasQuote = !!quote;
   const hasQuotes = (quotes?.length ?? 0) > 0;
-  // The menu opens only while the first token is still being typed: "/" then letters,
-  // no space yet. Once arguments follow, Enter sends as usual.
-  const palette = useMemo<PaletteEntry[]>(
-    () => [
-      ...catalog.skills.map(skillEntry),
-      ...catalog.tools
-        // Child-only tools and workflow plumbing (research_plan/checklist/job/delegate)
-        // are driven by the research flow, not picked by hand here.
-        .filter((tool) => tool.scope !== 'child' && tool.category !== HIDDEN_TOOL_CATEGORY)
-        .map(toolEntry)
-        .sort((a, b) => Number(a.unavailable ?? false) - Number(b.unavailable ?? false)),
-    ],
-    [catalog],
-  );
-  const paletteQuery =
-    text.startsWith('/') && !text.includes('\n') && !/\s/.test(text) ? text.slice(1).toLowerCase() : null;
+  // A slash on a fresh line can add another tool without replacing the preceding draft.
+  const slash = /(?:^|\n)\/([^\s/]*)$/.exec(text);
+  const paletteQuery = slash ? slash[1].toLowerCase() : null;
   const paletteMatches =
-    paletteQuery === null ? [] : palette.filter((entry) => entry.search.includes(paletteQuery));
+    paletteQuery === null ? [] : entries.filter((entry) => entry.search.includes(paletteQuery));
   const paletteOpen = paletteQuery !== null && !commandDismissed && paletteMatches.length > 0;
   const activeEntry = Math.min(commandIndex, Math.max(0, paletteMatches.length - 1));
 
-  function applyEntry(entry: PaletteEntry) {
-    if (entry.unavailable || !entry.insert) {
-      reportError(`${entry.label} 当前不可用：${entry.reason ?? '未安装或缺少运行时'}`);
+  function applyEntries(picks: Capability[], fromLibrary = false) {
+    const unavailable = picks.find((entry) => !entry.available);
+    if (unavailable) {
+      reportError(`${unavailable.name} 当前不可用：${unavailable.reason ?? '未安装或缺少运行时'}`);
       return;
     }
-    setText(entry.insert);
+    const additions = picks.filter((entry) => !selection.selected.includes(entry.key));
+    const keys = additions.map((entry) => entry.key);
+    const draft = !fromLibrary && slash ? text.slice(0, slash.index) : text;
+    const prompts = (draft ? additions : picks)
+      .filter(
+        (entry) =>
+          !draft || (!selection.removed.includes(entry.key) && !draft.includes(entry.prompt)),
+      )
+      .map((entry) => entry.prompt);
+    // Reattaching a chip must not reinsert a template into an edited draft.
+    setText(
+      (selection.selected.length || selection.removed.length
+        ? [draft, ...prompts]
+        : [...prompts, draft]
+      )
+        .filter(Boolean)
+        .join('\n\n'),
+    );
+    setSelection({
+      selected: [...selection.selected, ...keys],
+      removed: selection.removed.filter((key) => !keys.includes(key)),
+    });
+    if (fromLibrary) onLibraryChange(false);
     setCommandDismissed(true);
     setCommandIndex(0);
-    input.current?.focus();
+    if (!fromLibrary) input.current?.focus({ preventScroll: true });
+  }
+
+  function removeCapability(key: string) {
+    setSelection((current) => ({
+      selected: current.selected.filter((value) => value !== key),
+      removed: [...current.removed, key],
+    }));
+    input.current?.focus({ preventScroll: true });
   }
 
   useEffect(() => {
     if (suggestion) {
+      setSelection(emptySelection);
       setText(suggestion.text);
     }
   }, [suggestion]);
@@ -307,14 +366,27 @@ export function Composer({
     try {
       const trimmed = text.trim();
       const isCommand =
-        trimmed.startsWith('/') && trimmed.length > 1 && !files.length && !hasQuote && !hasQuotes;
+        (researchEnabled || /^\/tools(?:\s|$)/i.test(trimmed)) &&
+        trimmed.startsWith('/') &&
+        trimmed.length > 1 &&
+        !files.length &&
+        !hasQuote &&
+        !hasQuotes;
       if (stopMode) await onStop();
       else if (isCommand && onCommand) {
         await onCommand(trimmed);
+        setSelection(emptySelection);
         setText('');
         setCommandDismissed(false);
       } else if (hasInput) {
-        await onSend(trimmed, files, quote, quotes);
+        await onSend(
+          trimmed,
+          files,
+          quote,
+          quotes,
+          selection.selected.length || selection.removed.length ? selection : undefined,
+        );
+        setSelection(emptySelection);
         setText('');
         setFiles([]);
         onRemoveQuote();
@@ -359,6 +431,17 @@ export function Composer({
   const isMultiline = text.includes('\n') || text.length > 40;
   return (
     <div className="composer-area" ref={editorRoot}>
+      {/* Keep the draft and slash menu in this composer while the catalog fills the workspace. */}
+      {libraryTarget &&
+        createPortal(
+          <CapabilityLibrary
+            catalog={catalog}
+            selected={selection.selected}
+            onPick={(picks) => applyEntries(picks, true)}
+            locked={busy || uploading || !connected}
+          />,
+          libraryTarget,
+        )}
       <form
         className="composer-row"
         onSubmit={(event) => {
@@ -439,25 +522,32 @@ export function Composer({
               {paletteMatches.map((entry, index) => (
                 <Fragment key={entry.key}>
                   {(index === 0 || paletteMatches[index - 1].kind !== entry.kind) && (
-                    <div className="composer-command-section">{SECTION_TITLES[entry.kind]}</div>
+                    <div className="composer-command-section">
+                      {entry.kind === 'skill' ? '技能' : '工具'}
+                    </div>
                   )}
                   <button
                     type="button"
                     role="option"
                     aria-selected={index === activeEntry}
-                    aria-disabled={entry.unavailable || undefined}
+                    aria-disabled={!entry.available || undefined}
                     className={`composer-command-item${index === activeEntry ? ' active' : ''}${
-                      entry.unavailable ? ' unavailable' : ''
+                      !entry.available ? ' unavailable' : ''
                     }`}
                     onMouseEnter={() => setCommandIndex(index)}
                     onMouseDown={(event) => {
                       event.preventDefault();
-                      applyEntry(entry);
+                      applyEntries([entry]);
                     }}
                   >
-                    <span className="composer-command-usage">{entry.label}</span>
-                    <span className="composer-command-hint">{entry.hint}</span>
-                    {entry.unavailable && (
+                    <span className="composer-command-usage">{entry.name}</span>
+                    <span className="composer-command-hint">
+                      {entry.kind === 'skill'
+                        ? entry.summary
+                        : [entry.id, ...entry.tags].join(' · ')}
+                      {!entry.available && ` · ${entry.reason ?? '未安装'}`}
+                    </span>
+                    {!entry.available && (
                       <span className="composer-command-state" title={entry.reason}>
                         不可用
                       </span>
@@ -468,13 +558,23 @@ export function Composer({
             </div>
           )}
           <div className="composer-editor-wrapper">
+            <CapabilityChips
+              location="inline"
+              containerRef={inlineCard}
+              entries={selected}
+              disabled={busy || uploading}
+              onRemove={removeCapability}
+            />
             <textarea
               ref={input}
               className="composer-input"
               value={text}
               rows={1}
               onChange={(event) => {
-                setText(event.target.value);
+                const next = event.target.value;
+                revealEditedEnd.current =
+                  selected.length > 0 && event.target.selectionStart === next.length;
+                setText(next);
                 setCommandDismissed(false);
                 setCommandIndex(0);
               }}
@@ -516,7 +616,7 @@ export function Composer({
                   }
                   if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
                     event.preventDefault();
-                    applyEntry(paletteMatches[activeEntry]);
+                    applyEntries([paletteMatches[activeEntry]]);
                     return;
                   }
                 }
@@ -548,6 +648,12 @@ export function Composer({
               tabIndex={-1}
               aria-label="选择研究附件"
               onChange={(e) => void upload(e.target.files)}
+            />
+            <CapabilityChips
+              location="bottom"
+              entries={selected}
+              disabled={busy || uploading}
+              onRemove={removeCapability}
             />
             <button
               type="button"
@@ -589,6 +695,16 @@ export function Composer({
                 )}
               </button>
             )}
+            <button
+              type="button"
+              className="mode-toggle"
+              aria-label="浏览能力卡片"
+              title="按科研方向和工具类型浏览"
+              disabled={busy || uploading || !connected}
+              onClick={() => onLibraryChange(true)}
+            >
+              <LayoutGrid size={18} />
+            </button>
             <div className="composer-spacer" />
             <Button
               type="submit"

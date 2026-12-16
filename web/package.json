@@ -38,6 +38,7 @@
     "shiki": "4.5.0",
     "streamdown": "^2.0.0",
     "undici": "^8.10.2",
+    "unist-util-visit": "^5.2.0",
     "use-stick-to-bottom": "^1.1.1",
     "sanitize-html": "^2.18.1"
   },
@@ -45,6 +46,7 @@
     "@playwright/test": "^1.56.0",
     "@types/archiver": "^6.0.3",
     "@types/express": "^5.0.3",
+    "@types/hast": "^3.0.5",
     "@types/multer": "^2.0.0",
     "@types/node": "^22.19.0",
     "@types/react": "^19.1.0",

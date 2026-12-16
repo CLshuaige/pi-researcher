@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -6,7 +7,11 @@ import {
   type CSSProperties,
   type ComponentProps,
 } from 'react';
-import { Streamdown, type AnimateOptions, type Components } from 'streamdown';
+import { Streamdown, defaultRehypePlugins, type AnimateOptions, type Components } from 'streamdown';
+import type { Root } from 'hast';
+import { visit } from 'unist-util-visit';
+import { api } from '../api';
+import { MarkdownFiles } from './Markdown';
 
 // Keep the plugin and renderers stable across token updates so old text keeps its place.
 const reveal: AnimateOptions = {
@@ -37,12 +42,68 @@ function RevealSpan({ node: _node, style, ...props }: ComponentProps<'span'> & {
     <span {...props} style={bornTiming.current ? { ...style, ...bornTiming.current } : style} />
   );
 }
-const components: Components = {
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noreferrer">
+// Carry relative Markdown destinations through Streamdown's URL checks as inert fragments.
+// Resolve at render time so a file that arrives after the message can become clickable.
+const filePrefix = '#workspace-file=';
+function markWorkspaceLinks() {
+  return (tree: Root) => {
+    visit(tree, 'element', (node) => {
+      if (node.tagName !== 'a') return;
+      const href = node.properties.href;
+      if (typeof href !== 'string' || /^(?:#|[a-z][\w+.-]*:)/i.test(href)) return;
+      node.properties.href = filePrefix + href.split(/[?#]/, 1)[0];
+    });
+  };
+}
+const filePlugins = [markWorkspaceLinks, ...Object.values(defaultRehypePlugins)];
+
+function workspacePath(encoded: string) {
+  try {
+    const path = decodeURIComponent(encoded).replace(/^(?:\.\/)+/, '');
+    if (/[\\:]/.test(path) || path.split('/').some((part) => !part || part.startsWith('.'))) return;
+    return path;
+  } catch {
+    return;
+  }
+}
+
+function MarkdownLink({ href, children }: ComponentProps<'a'> & { node?: unknown }) {
+  const files = useContext(MarkdownFiles);
+  if (!files || !href?.startsWith(filePrefix)) {
+    return (
+      <a href={href} target="_blank" rel="noreferrer">
+        {children}
+      </a>
+    );
+  }
+  const path = workspacePath(href.slice(filePrefix.length));
+  const file = path && files.resolveToolFile(path);
+  if (!file) return <span title="当前会话中找不到此文件">{children}</span>;
+  const download = api.download(files.sessionId, file.targetPath);
+  const preview = files.onPreviewFile;
+  if (!preview || /\.(zip|tar|gz|bz2|xz|7z|rar|docx?|xlsx?|pptx?|npy|npz|h5|nc)$/i.test(file.name))
+    return (
+      <a href={download} download title={`下载 ${file.name}`}>
+        {children}
+      </a>
+    );
+  return (
+    <a
+      href={download}
+      title={`预览 ${file.name}`}
+      onClick={(event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        preview(file.path, file.name);
+      }}
+    >
       {children}
     </a>
-  ),
+  );
+}
+
+const components: Components = {
+  a: MarkdownLink,
   img: ({ alt }) => <span className="image-reference">[图片：{alt || '请下载查看'}]</span>,
   span: RevealSpan,
   // A natural-height wrapper avoids the library's capped table overflowing into following text.
@@ -67,6 +128,7 @@ export default function MarkdownRenderer({
   children: string;
   streaming?: boolean;
 }) {
+  const files = useContext(MarkdownFiles);
   const reducedMotion = useSyncExternalStore(subscribeMotion, motionSnapshot, () => false);
   const [settling, setSettling] = useState(streaming);
   useEffect(() => {
@@ -96,6 +158,7 @@ export default function MarkdownRenderer({
         animated={reveal}
         controls={false}
         components={components}
+        rehypePlugins={files ? filePlugins : undefined}
       >
         {children}
       </Streamdown>

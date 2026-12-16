@@ -33,11 +33,12 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { useStickToBottom } from 'use-stick-to-bottom';
-import { SkillBox } from './SkillBox';
 import heroBg from '../assets/hero-bg.png';
 import { ToolStep, CommandGroup, groupAdjacentCommands, type ResolveToolFile } from './ToolStep';
 import { Composer } from './Composer';
-import { Markdown, preloadMarkdown } from './Markdown';
+import { CapabilityIcon } from './CapabilityLibrary';
+import { useCapabilityCatalog, type CapabilityCatalog } from '../lib/capabilities';
+import { Markdown, MarkdownFiles, preloadMarkdown } from './Markdown';
 import { SelectionToolbar } from './SelectionToolbar';
 import { SubSessionView } from './SubSessionView';
 import { copyText } from '../lib/clipboard';
@@ -46,6 +47,7 @@ import { ChecklistDock, getLatestChecklistState } from './ChecklistView';
 import { isResearchRunning } from '../../shared/research';
 import type {
   Attachment,
+  CapabilitySelection,
   ChatMessage,
   MessageQuote,
   ResearchSession,
@@ -86,11 +88,13 @@ function isFinalAnswer(session: ResearchSession, message: ChatMessage) {
 
 function UserMessage({
   message: m,
+  capabilities,
   onBeginEdit,
   onEdit,
   reportError,
 }: {
   message: ChatMessage;
+  capabilities: CapabilityCatalog['byKey'];
   onBeginEdit: () => Promise<void>;
   onEdit: (text: string) => Promise<void>;
   reportError: (message: string) => void;
@@ -136,6 +140,20 @@ function UserMessage({
         </div>
       ))}
       <div className="user-bubble">
+        {!!m.capabilities?.selected.length && (
+          <div className="message-capabilities" role="group" aria-label="本条消息已选工具">
+            {m.capabilities.selected.map((key) => {
+              const entry = capabilities.get(key);
+              const name = entry?.name ?? key.replace(/^(tool|skill):/, '');
+              return (
+                <span className="message-capability" key={key} title={`已选：${name}`}>
+                  {entry && <CapabilityIcon entry={entry} size={15} />}
+                  <span>{name}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
         {editing ? (
           <div className="user-edit">
             <textarea
@@ -205,6 +223,8 @@ function UserMessage({
 }
 export function Conversation({
   session: s,
+  libraryTarget,
+  onLibraryChange,
   messageJump,
   connected,
   onSend,
@@ -219,6 +239,8 @@ export function Conversation({
   resolveToolFile,
   reportError,
 }: {
+  libraryTarget: HTMLDivElement | null;
+  onLibraryChange: (open: boolean) => void;
   session: ResearchSession;
   messageJump?: { messageId: string; sequence: number };
   connected: boolean;
@@ -227,6 +249,7 @@ export function Conversation({
     files: Attachment[],
     quote?: MessageQuote,
     quotes?: MessageQuote[],
+    selection?: CapabilitySelection,
   ) => Promise<void>;
   onCommand: (command: string) => Promise<void>;
   onResearchChange: (enabled: boolean) => Promise<void>;
@@ -239,6 +262,7 @@ export function Conversation({
   resolveToolFile: ResolveToolFile;
   reportError: (message: string) => void;
 }) {
+  const catalog = useCapabilityCatalog();
   const empty = s.messages.length === 0;
   const composerStatus = s.status === 'idle' && isResearchRunning(s) ? 'waiting' : s.status;
   const checklistState = useMemo(() => getLatestChecklistState(s.messages), [s.messages]);
@@ -316,7 +340,7 @@ export function Conversation({
   };
   const composer = (
     <div ref={composerArea} className="conversation-composer">
-      {s.researchEnabled && (checklistState || s.question) && (
+      {((s.researchEnabled && checklistState) || s.question) && (
         <ChecklistDock
           key={s.id}
           sessionId={s.id}
@@ -331,6 +355,9 @@ export function Conversation({
         />
       )}
       <Composer
+        catalog={catalog}
+        libraryTarget={libraryTarget}
+        onLibraryChange={onLibraryChange}
         sessionId={s.id}
         researchEnabled={s.researchEnabled}
         onResearchChange={onResearchChange}
@@ -346,10 +373,10 @@ export function Conversation({
         onRemoveQuote={() => setQuote(undefined)}
         onRemoveQuotes={() => setQuotes([])}
         onRemoveQuoteAt={(index) => setQuotes((old) => old.filter((_, i) => i !== index))}
-        onSend={async (text, files, selectedQuote, selectedQuotes) => {
+        onSend={async (text, files, selectedQuote, selectedQuotes, selection) => {
           const restoreFocus = composerArea.current?.contains(document.activeElement);
           try {
-            await onSend(text, files, selectedQuote, selectedQuotes);
+            await onSend(text, files, selectedQuote, selectedQuotes, selection);
             setQuote(undefined);
             setQuotes([]);
             void scrollToBottom();
@@ -487,7 +514,6 @@ export function Conversation({
           <div className="empty-hero" aria-hidden="true">
             <img src={heroBg} alt="" />
           </div>
-          {s.researchEnabled && <SkillBox />}
         </div>
       ) : (
         <>
@@ -524,6 +550,7 @@ export function Conversation({
                     <UserMessage
                       key={m.id}
                       message={m}
+                      capabilities={catalog.byKey}
                       onBeginEdit={onStop}
                       onEdit={(text) => onEdit(m.id, text)}
                       reportError={reportError}
@@ -543,6 +570,7 @@ export function Conversation({
                             key={m.id}
                             resolveToolFile={resolveToolFile}
                             message={toolView(m)}
+                            toolName={catalog.byKey.get(`tool:${m.name}`)?.name}
                             onRetry={() => onRetry(m.id)}
                             onPreviewFile={onPreviewFile}
                           />
@@ -575,7 +603,11 @@ export function Conversation({
                       <ThinkingBlock text={m.thinking} status={m.thinkingStatus} />
                       {m.text && (
                         <div className="assistant-body">
-                          <Markdown streaming={m.status === 'running'}>{m.text}</Markdown>
+                          <MarkdownFiles.Provider
+                            value={{ sessionId: s.id, resolveToolFile, onPreviewFile }}
+                          >
+                            <Markdown streaming={m.status === 'running'}>{m.text}</Markdown>
+                          </MarkdownFiles.Provider>
                         </div>
                       )}
                       {/* Action bar: copy, like, dislike, retry */}

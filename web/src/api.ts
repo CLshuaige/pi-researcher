@@ -1,15 +1,12 @@
+import type { CatalogMetadata, Taxonomy } from '../../package/extensions/catalog/taxonomy';
+
 export interface UserSettings {
   profile: { name: string; avatar: string };
   general: { theme: 'light' | 'dark' | 'system' };
   providers: { id: string; name: string; configured: boolean }[];
 }
 /** Tool or skill entry from the catalog endpoints. */
-export interface CatalogEntry {
-  id: string;
-  name: string;
-  summary: string;
-  tags: string[];
-  category?: string;
+export interface CatalogEntry extends CatalogMetadata {
   scope?: string;
   available: boolean;
   reason?: string;
@@ -28,6 +25,7 @@ export interface AdditionEntry extends CatalogEntry {
   kind: 'tool' | 'skill';
 }
 export interface AdditionPage {
+  taxonomy: Taxonomy;
   items: AdditionEntry[];
   total: number;
   page: number;
@@ -42,6 +40,7 @@ import type {
   ResearchExamples,
   PresentationSource,
   Attachment,
+  CapabilitySelection,
   ConfigKey,
   ConfigResponse,
   Health,
@@ -62,15 +61,32 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
       ...options?.headers,
     },
   });
-  const data = await response.json().catch(() => ({}));
+  const data = await response.json().catch(() => {
+    if (response.ok) throw new Error('接口没有返回有效的 JSON 响应');
+    return null;
+  });
   if (!response.ok)
-    throw Object.assign(new Error(data.error || `请求失败（${response.status}）`), {
+    throw Object.assign(new Error(data?.error || `请求失败（${response.status}）`), {
       status: response.status,
     });
   return data as T;
 }
 const post = <T>(path: string, body = {}) =>
   request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+async function requestUserSettings(options?: RequestInit): Promise<UserSettings> {
+  const settings = await request<UserSettings | null>('/settings/user', options);
+  const theme = settings?.general?.theme;
+  if (
+    typeof settings?.profile?.name !== 'string' ||
+    typeof settings.profile.avatar !== 'string' ||
+    (theme !== 'light' && theme !== 'dark' && theme !== 'system') ||
+    !Array.isArray(settings.providers)
+  ) {
+    throw new Error('用户设置响应格式无效');
+  }
+  return settings;
+}
+
 type CatalogQuery = { q?: string; tags?: string[]; category?: string; page?: number; pageSize?: number };
 function catalogQuery(params: CatalogQuery): string {
   const search = new URLSearchParams();
@@ -92,12 +108,12 @@ export const api = {
     request<{ html: string; token: string; digest: string; sources: PresentationSource[] }>(
       `/sessions/${id}/presentation/${stage}?${new URLSearchParams({ ...(version ? { version } : {}), ...(preview ? { preview: '1' } : {}) })}`,
     ),
-  userSettings: () => request<UserSettings>('/settings/user'),
+  userSettings: () => requestUserSettings(),
   saveUserSettings: (settings: {
     profile: UserSettings['profile'];
     general: UserSettings['general'];
     apiKeys: Record<string, string>;
-  }) => request<UserSettings>('/settings/user', { method: 'PUT', body: JSON.stringify(settings) }),
+  }) => requestUserSettings({ method: 'PUT', body: JSON.stringify(settings) }),
   health: () => request<Health>('/health'),
   sessions: () => request<SessionSummary[]>('/sessions'),
   session: (id: string) => request<ResearchSession>(`/sessions/${id}`),
@@ -111,8 +127,10 @@ export const api = {
     quote?: MessageQuote,
     quotes?: MessageQuote[],
     researchEnabled?: boolean,
+    capabilities?: CapabilitySelection,
   ) => {
-    const payload = JSON.stringify({ text, attachments, quote, quotes, researchEnabled });
+    const message = { text, attachments, quote, quotes, researchEnabled, capabilities };
+    const payload = JSON.stringify(message);
     const key = `gewu-pending-message-${id}`;
     let pending: { payload: string; requestId: string } | undefined;
     try {
@@ -123,11 +141,7 @@ export const api = {
       sessionStorage.setItem(key, JSON.stringify({ payload, requestId }));
     } catch {}
     const result = await post<ResearchSession>(`/sessions/${id}/messages`, {
-      text,
-      attachments,
-      quote,
-      quotes,
-      researchEnabled,
+      ...message,
       requestId,
     });
     try {

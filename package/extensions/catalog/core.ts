@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolveFds } from '../fds/index.ts';
+import { catalogMatcher, catalogSearchText, taxonomy, type CatalogMetadata, type Taxonomy } from './taxonomy.ts';
 import { findManifestsSync, toolEnvStatus } from '../shared/tool-env.ts';
 
 export type ToolScope = 'main' | 'child' | 'both';
@@ -21,11 +22,7 @@ export interface AvailabilityRule {
   env?: string;
 }
 
-export interface ToolEntry {
-  id: string;
-  name: string;
-  summary: string;
-  tags: string[];
+export interface ToolEntry extends CatalogMetadata {
   category: string;
   scope: ToolScope;
   /** Marks capabilities added on this branch; GET /studioapi/additions only returns these. */
@@ -79,8 +76,44 @@ const fail = (message: string): never => {
   throw new Error(`工具目录无效：${message}`);
 };
 
+const lower = (value: string) => value.trim().toLowerCase();
+
+const reservedTags = new Set([
+  '科研', '专业', '智能', '高效', '工具', '办公',
+  ...Object.values(taxonomy.fields),
+  ...Object.values(taxonomy.disciplines),
+  ...Object.values(taxonomy.toolTypes),
+]);
+
+function validateClassification(tool: ToolEntry, at: string) {
+  const c = tool.classification;
+  if (!c || (c.domain !== 'research' && c.domain !== 'office'))
+    return fail(`${at}.classification.domain 必须是 research 或 office`);
+  if (typeof c.toolType !== 'string' || !Object.hasOwn(taxonomy.toolTypes, c.toolType))
+    fail(`${at}.classification.toolType 无效`);
+  if (c.domain === 'office') {
+    if ('primaryDiscipline' in c || 'relatedDisciplines' in c)
+      fail(`${at} 办公工具不能绑定学科`);
+  } else {
+    const { primaryDiscipline, relatedDisciplines = [] } = c;
+    if (!Array.isArray(relatedDisciplines) || relatedDisciplines.length > 2)
+      fail(`${at}.classification.relatedDisciplines 必须是至多两项的数组`);
+    const codes = [primaryDiscipline, ...relatedDisciplines];
+    for (const code of codes) {
+      if (typeof code !== 'string' || !Object.hasOwn(taxonomy.disciplines, code))
+        fail(`${at}.classification 一级学科代码无效：${code}`);
+    }
+    if (new Set(codes).size !== codes.length) fail(`${at}.classification 主学科与关联学科不得重复`);
+  }
+  if (tool.tags.length < 2 || tool.tags.length > 5) fail(`${at}.tags 需要 2～5 个专业标签`);
+  for (const tag of tool.tags) {
+    if (tag !== tag.trim() || reservedTags.has(tag)) fail(`${at}.tags 专业标签不合规：${tag}`);
+  }
+  if (new Set(tool.tags.map(lower)).size !== tool.tags.length) fail(`${at}.tags 标签重复`);
+}
+
 /** Shape validation runs once per read, so a broken JSON file fails loudly instead of serving junk. */
-export function validateCatalog(value: unknown): ToolCatalog {
+export function validateCatalog(value: unknown, source: 'tools' | 'skills' = 'tools'): ToolCatalog {
   if (!value || typeof value !== 'object') fail('顶层必须是对象');
   const catalog = value as ToolCatalog;
   if (!Number.isInteger(catalog.version)) fail('version 必须是整数');
@@ -97,6 +130,13 @@ export function validateCatalog(value: unknown): ToolCatalog {
     if (tool.tags.some((tag) => typeof tag !== 'string' || !tag.trim())) fail(`${at}.tags 含空标签`);
     if (!SCOPES.includes(tool.scope)) fail(`${at}.scope 必须是 ${SCOPES.join(' / ')}`);
     if (tool.added !== undefined && typeof tool.added !== 'boolean') fail(`${at}.added 必须是布尔值`);
+    if (tool.aliases !== undefined) {
+      if (!Array.isArray(tool.aliases) || tool.aliases.some((alias) => typeof alias !== 'string' || !alias.trim()))
+        fail(`${at}.aliases 必须是非空字符串组成的数组`);
+      if (new Set(tool.aliases.map(lower)).size !== tool.aliases.length) fail(`${at}.aliases 别名重复`);
+    }
+    if (tool.classification !== undefined || (source === 'tools' && tool.added))
+      validateClassification(tool, `${at} (${tool.id})`);
     const kind = tool.availability?.kind ?? 'always';
     if (!['always', 'path', 'plugin', 'fds', 'tool-env'].includes(kind)) fail(`${at}.availability.kind 未知：${kind}`);
     if (kind === 'path' && !tool.availability?.path) fail(`${at}.availability.path 缺失`);
@@ -143,13 +183,6 @@ export function checkAvailability(root: string, tool: ToolEntry): { available: b
   }
 }
 
-const lower = (value: string) => value.trim().toLowerCase();
-
-function matchesText(tool: ToolEntry, needle: string): boolean {
-  if (!needle) return true;
-  return [tool.id, tool.name, tool.summary, tool.tags.join(' ')].join(' ').toLowerCase().includes(needle);
-}
-
 function countFacets(values: string[]): Facet[] {
   const counts = new Map<string, number>();
   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -167,7 +200,7 @@ export function queryTools(tools: ToolEntry[], options: ToolQueryOptions = {}): 
   const root = options.root ?? process.cwd();
   const pageSize = Math.min(toPositiveInt(options.pageSize, DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE);
   const requestedPage = toPositiveInt(options.page, 1);
-  const needle = lower(options.q ?? '');
+  const matches = catalogMatcher(options.q ?? '');
   const wanted = [...new Set((options.tags ?? []).map(lower).filter(Boolean))];
   const category = lower(options.category ?? '');
 
@@ -175,7 +208,7 @@ export function queryTools(tools: ToolEntry[], options: ToolQueryOptions = {}): 
     ? tools.filter((tool) => lower(tool.category) === category)
     : tools;
   // Facets follow the text search so the UI can show which tags are still worth offering.
-  const byText = byCategory.filter((tool) => matchesText(tool, needle));
+  const byText = byCategory.filter((tool) => matches(catalogSearchText(tool)));
   const filtered = wanted.length
     ? byText.filter((tool) => wanted.every((tag) => tool.tags.some((item) => lower(item) === tag)))
     : byText;
@@ -200,7 +233,9 @@ export function queryTools(tools: ToolEntry[], options: ToolQueryOptions = {}): 
   };
 }
 
-export type AdditionKind = 'tool' | 'skill';export interface AdditionItem extends ToolItem {
+export type AdditionKind = 'tool' | 'skill';
+
+export interface AdditionItem extends ToolItem {
   kind: AdditionKind;
 }
 
@@ -209,6 +244,7 @@ export interface AdditionQueryOptions extends ToolQueryOptions {
 }
 
 export interface AdditionPage {
+  taxonomy: Taxonomy;
   items: AdditionItem[];
   total: number;
   page: number;
@@ -230,7 +266,7 @@ export function queryAdditions(
   const root = options.root ?? process.cwd();
   const pageSize = Math.min(toPositiveInt(options.pageSize, DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE);
   const requestedPage = toPositiveInt(options.page, 1);
-  const needle = lower(options.q ?? '');
+  const matches = catalogMatcher(options.q ?? '');
   const wanted = [...new Set((options.tags ?? []).map(lower).filter(Boolean))];
   const category = lower(options.category ?? '');
   const kind = lower(options.kind ?? '');
@@ -248,7 +284,7 @@ export function queryAdditions(
   const byCategory = category
     ? byKind.filter((item) => lower(item.entry.category) === category)
     : byKind;
-  const byText = byCategory.filter((item) => matchesText(item.entry, needle));
+  const byText = byCategory.filter((item) => matches(catalogSearchText(item.entry)));
   const filtered = wanted.length
     ? byText.filter((item) =>
         wanted.every((tag) => item.entry.tags.some((value) => lower(value) === tag)),
@@ -265,6 +301,7 @@ export function queryAdditions(
   }));
 
   return {
+    taxonomy,
     items,
     total,
     page,
@@ -296,7 +333,7 @@ export function validateSkillCatalog(value: unknown): SkillCatalog {
   if (!value || typeof value !== 'object') fail('顶层必须是对象');
   const catalog = value as SkillCatalog;
   if (!Array.isArray(catalog.skills) || !catalog.skills.length) fail('skills 必须是非空数组');
-  validateCatalog({ version: catalog.version, tools: catalog.skills });
+  validateCatalog({ version: catalog.version, tools: catalog.skills }, 'skills');
   return catalog;
 }
 

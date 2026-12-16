@@ -1,4 +1,12 @@
-import { lazy, Suspense } from 'react';
+import { createContext, lazy, Suspense } from 'react';
+import type { ResolveToolFile } from './ToolStep';
+
+export const MarkdownFiles = createContext<{
+  sessionId: string;
+  resolveToolFile: ResolveToolFile;
+  onPreviewFile?: (path: string, name: string) => void;
+} | null>(null);
+
 export const preloadMarkdown = () => import('./MarkdownRenderer');
 const Renderer = lazy(preloadMarkdown);
 export function Markdown({

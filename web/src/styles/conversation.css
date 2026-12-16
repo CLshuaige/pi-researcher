@@ -245,6 +245,33 @@
   font-size: 15px;
   line-height: 1.8;
 }
+.message-capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 9px;
+}
+.message-capability {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.35;
+}
+.message-capability svg {
+  flex: none;
+}
+.message-capability > span {
+  overflow-wrap: anywhere;
+}
 .user-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

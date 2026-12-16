@@ -179,15 +179,18 @@ function SourceGroup({ host, links }: { host: string; links: SourceLink[] }) {
 
 export function ToolStep({
   message: m,
+  toolName,
   onRetry,
   onPreviewFile,
   resolveToolFile,
 }: {
   message: ChatMessage;
+  toolName?: string;
   onRetry: () => void;
   onPreviewFile?: (path: string, name: string) => void;
   resolveToolFile: ResolveToolFile;
 }) {
+  const title = toolName ?? toolTitle(m);
   const [open, setOpen] = useState(!['research_checklist', 'research_plan', 'research_accept'].includes(m.name || ''));
   const [retrying, setRetrying] = useState(false);
   const running = m.status === 'running';
@@ -220,7 +223,7 @@ export function ToolStep({
               ? '点击展开查看这一步的执行结果'
               : '可以展开查看详情，或重试这一步');
   return (
-    <section className="tool-step" aria-label={toolTitle(m)}>
+    <section className="tool-step" aria-label={title}>
       <div className="tool-step-header">
         <span
           className={`step-status ${m.status || 'pending'}`}
@@ -252,7 +255,7 @@ export function ToolStep({
         </span>
         <button className="step-heading" aria-expanded={open} onClick={() => setOpen(!open)}>
           <strong className={running ? 'running-title' : ''}>
-            {toolTitle(m)}
+            {title}
             {running && '…'}
           </strong>
           <span className="step-description">{detail}</span>
@@ -321,7 +324,7 @@ export function ToolStep({
         </div>
       )}
       <Reveal open={open}>
-        <ToolResultCard message={m} label={toolTitle(m)}>
+        <ToolResultCard message={m} label={title}>
           {groups.size > 0 ? (
             <>
               {[...groups].map(([host, links]) => (
