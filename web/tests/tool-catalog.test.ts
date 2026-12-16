@@ -125,6 +125,15 @@ test('additions only return capabilities flagged added=true', async () => {
     page.items.map((item) => `${item.kind}:${item.id}`),
     [
       'tool:fds_simulate',
+      'tool:list_simulation_solvers',
+      'tool:prepare_solver_simulation',
+      'tool:start_solver_simulation',
+      'tool:get_solver_simulation_status',
+      'tool:get_solver_simulation_result',
+      'tool:list_solver_artifacts',
+      'tool:read_solver_artifact',
+      'tool:stop_solver_simulation',
+      'tool:repair_solver_simulation',
       'tool:pdf_text_extract',
       'tool:docx_text_extract',
       'tool:xlsx_to_csv',
@@ -155,10 +164,10 @@ test('additions only return capabilities flagged added=true', async () => {
       'skill:slides',
     ],
   );
-  assert.equal(page.total, 29);
+  assert.equal(page.total, 38);
   assert.equal(page.items[0].name, '火灾仿真');
   assert.deepEqual(page.kinds, [
-    { name: 'tool', count: 28 },
+    { name: 'tool', count: 37 },
     { name: 'skill', count: 1 },
   ]);
   // The mixed list carries the same fields and the added marker for both kinds.
@@ -258,6 +267,15 @@ test('SciToolWorld publishes the 2022 discipline dictionary and the curated tool
         'simulation',
         ['FDS', 'CFD', '火灾动力学', '烟气输运', '热传递'],
       ],
+      ["list_simulation_solvers", "research", "data_acquisition", ["求解器", "环境检查", "预置案例"]],
+      ["prepare_solver_simulation", "research", "modeling", ["求解器", "输入生成", "CAE"]],
+      ["start_solver_simulation", "research", "simulation", ["求解器", "任务提交", "作业调度"]],
+      ["get_solver_simulation_status", "research", "data_acquisition", ["求解器", "状态查询", "轮询"]],
+      ["get_solver_simulation_result", "research", "data_processing", ["求解器", "结果摘要", "校验"]],
+      ["list_solver_artifacts", "research", "retrieval", ["求解器", "产物清单", "日志"]],
+      ["read_solver_artifact", "research", "text_extraction", ["求解器", "文本读取", "日志"]],
+      ["stop_solver_simulation", "research", "simulation", ["求解器", "任务控制", "停止"]],
+      ["repair_solver_simulation", "research", "simulation", ["求解器", "失败修复", "重试"]],
       ['pdf_text_extract', 'office', 'text_extraction', ['PDF', '文字层', '分页读取']],
       ['docx_text_extract', 'office', 'text_extraction', ['Word', 'DOCX', '段落提取', '表格提取']],
       ['xlsx_to_csv', 'office', 'format_conversion', ['Excel', 'XLSX', 'CSV', '工作表']],
@@ -316,18 +334,16 @@ test('catalog text search covers both disciplines, aliases, tags and combined ke
     '工学 CFD',
     '仿真 烟气输运',
   ]) {
-    assert.deepEqual(
-      queryAdditions({ tools }, { q }).items.map((entry) => entry.id),
-      ['fds_simulate'],
-      q,
-    );
+    const matched = queryAdditions({ tools }, { q }).items.map((entry) => entry.id);
+    if (q === ' FDS ') assert.ok(matched.includes('fds_simulate'), q);
+    else assert.deepEqual(matched, ['fds_simulate'], q);
     assert.ok(
       queryTools(tools, { q }).items.some((entry) => entry.id === 'fds_simulate'),
       q,
     );
   }
   assert.equal(queryAdditions({ tools }, { q: '办公' }).total, 22);
-  assert.equal(queryAdditions({ tools }, { q: '文本提取' }).total, 10);
+  assert.equal(queryAdditions({ tools }, { q: '文本提取' }).total, 11);
   assert.equal(queryAdditions({ tools }, { q: '格式转换' }).total, 10);
   assert.equal(queryAdditions({ tools }, { q: '电子表格 xLsX' }).total, 1);
   assert.equal(queryAdditions({ tools }, { q: 'OCR' }).total, 2);
@@ -411,9 +427,9 @@ test('new disciplines and a second related discipline appear without changing th
   const view = (direction = 'all', type = 'all', q = '') =>
     filterCapabilities(entries, taxonomy, q, direction, type);
   const all = view();
-  assert.equal(all.total, 29);
+  assert.equal(all.total, 38);
   assert.equal(all.groups[0].id, 'office');
-  assert.equal(all.groups.flatMap((group) => group.cards).length, 29);
+  assert.equal(all.groups.flatMap((group) => group.cards).length, 38);
   assert.equal(all.groups.find((group) => group.id === '0707')?.cards[0].id, 'ocean_plot');
   assert.equal(view('0807').total, 2);
   assert.equal(view('0702').total, 1);
