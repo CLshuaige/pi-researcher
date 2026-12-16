@@ -173,7 +173,14 @@ test('additions only return capabilities flagged added=true', async () => {
   // The mixed list carries the same fields and the added marker for both kinds.
   const skill = page.items.find((item) => item.kind === 'skill')!;
   assert.equal(skill.id, 'slides');
-  assert.equal(skill.name, '演示文稿设计');
+  assert.equal(skill.name, 'PPT设计');
+  assert.deepEqual(skill.classification, { domain: 'office', toolType: 'document' });
+  const catalog = { tools: tools.tools, skills: skills.skills };
+  assert.equal(queryAdditions(catalog, { q: '文档' }).total, 24);
+  assert.equal(queryAdditions(catalog, { q: '文档生成' }).total, 3);
+  for (const q of ['PPT设计', '演示文稿设计']) {
+    assert.deepEqual(queryAdditions(catalog, { q }).items.map((item) => item.id), ['slides']);
+  }
   assert.ok(skill.summary.trim().length > 0);
   assert.deepEqual(skill.tags, ['演示', 'PPT', '版式', '叙事']);
   assert.equal(skill.added, true);
@@ -219,7 +226,7 @@ test('the added flag must be a boolean when present', () => {
         {
           ...tool('a', 'A', ['x', 'y']),
           added: true,
-          classification: { domain: 'office', toolType: 'format_conversion' },
+          classification: { domain: 'office', toolType: 'document' },
         },
       ],
     }),
@@ -240,6 +247,7 @@ test('SciToolWorld publishes the 2022 discipline dictionary and the curated tool
   assert.equal(taxonomy.disciplines['0807'], '动力工程及工程热物理');
   assert.equal(taxonomy.disciplines['0707'], '海洋科学');
   assert.deepEqual(Object.values(taxonomy.toolTypes), [
+    '文档',
     '仿真',
     '算法',
     '建模',
@@ -249,9 +257,6 @@ test('SciToolWorld publishes the 2022 discipline dictionary and the curated tool
     '统计分析',
     '可视化',
     '检索',
-    '文本提取',
-    '格式转换',
-    '文档生成',
   ]);
   assert.deepEqual(
     items.map(({ id, classification, tags }) => [
@@ -273,41 +278,41 @@ test('SciToolWorld publishes the 2022 discipline dictionary and the curated tool
       ["get_solver_simulation_status", "research", "data_acquisition", ["求解器", "状态查询", "轮询"]],
       ["get_solver_simulation_result", "research", "data_processing", ["求解器", "结果摘要", "校验"]],
       ["list_solver_artifacts", "research", "retrieval", ["求解器", "产物清单", "日志"]],
-      ["read_solver_artifact", "research", "text_extraction", ["求解器", "文本读取", "日志"]],
+      ["read_solver_artifact", "research", "document", ["求解器", "文本读取", "日志"]],
       ["stop_solver_simulation", "research", "simulation", ["求解器", "任务控制", "停止"]],
       ["repair_solver_simulation", "research", "simulation", ["求解器", "失败修复", "重试"]],
-      ['pdf_text_extract', 'office', 'text_extraction', ['PDF', '文字层', '分页读取']],
-      ['docx_text_extract', 'office', 'text_extraction', ['Word', 'DOCX', '段落提取', '表格提取']],
-      ['xlsx_to_csv', 'office', 'format_conversion', ['Excel', 'XLSX', 'CSV', '工作表']],
+      ['pdf_text_extract', 'office', 'document', ['PDF', '文字层', '分页读取']],
+      ['docx_text_extract', 'office', 'document', ['Word', 'DOCX', '段落提取', '表格提取']],
+      ['xlsx_to_csv', 'office', 'document', ['Excel', 'XLSX', 'CSV', '工作表']],
       [
         'markdown_to_html',
         'office',
-        'format_conversion',
+        'document',
         ['Markdown', 'HTML', '表格渲染', '代码块'],
       ],
-      ['html_to_text', 'office', 'text_extraction', ['HTML', '网页正文', '链接提取']],
-      ['pptx_text_extract', 'office', 'text_extraction', ['PPT', 'PPTX', '逐页读取']],
-      ['pdf_tables_extract', 'office', 'text_extraction', ['PDF', '表格提取', '数据提取']],
-      ['pdf_render_pages', 'office', 'format_conversion', ['PDF', '页面渲染', '图片导出']],
-      ['pdf_merge', 'office', 'format_conversion', ['PDF', '合并', '页面整理']],
-      ['pdf_extract_pages', 'office', 'format_conversion', ['PDF', '拆分', '页面提取']],
-      ['docx_to_html', 'office', 'format_conversion', ['Word', 'DOCX', 'HTML']],
-      ['docx_from_markdown', 'office', 'document_generation', ['Word', 'DOCX', 'Markdown', '排版生成']],
-      ['xlsx_sheets', 'office', 'text_extraction', ['Excel', 'XLSX', '工作表', '只读预览']],
-      ['csv_to_xlsx', 'office', 'format_conversion', ['CSV', 'Excel', 'XLSX']],
-      ['pptx_details_extract', 'office', 'text_extraction', ['PPT', 'PPTX', '表格', '备注提取']],
-      ['pdf_inspect', 'office', 'text_extraction', ['PDF', '元数据', '文档信息']],
-      ['doc_to_markdown', 'office', 'format_conversion', ['Markdown', 'DOCX', 'PDF', '多格式']],
-      ['html_to_pdf', 'office', 'format_conversion', ['HTML', 'PDF', '导出']],
-      ['docx_to_pdf', 'office', 'format_conversion', ['Word', 'DOCX', 'PDF', '转换']],
-      ['image_ocr', 'office', 'text_extraction', ['OCR', '图片识别', '文字提取']],
-      ['pdf_ocr_text', 'office', 'text_extraction', ['PDF', 'OCR', '扫描件', '文字识别']],
+      ['html_to_text', 'office', 'document', ['HTML', '网页正文', '链接提取']],
+      ['pptx_text_extract', 'office', 'document', ['PPT', 'PPTX', '逐页读取']],
+      ['pdf_tables_extract', 'office', 'document', ['PDF', '表格提取', '数据提取']],
+      ['pdf_render_pages', 'office', 'document', ['PDF', '页面渲染', '图片导出']],
+      ['pdf_merge', 'office', 'document', ['PDF', '合并', '页面整理']],
+      ['pdf_extract_pages', 'office', 'document', ['PDF', '拆分', '页面提取']],
+      ['docx_to_html', 'office', 'document', ['Word', 'DOCX', 'HTML']],
+      ['docx_from_markdown', 'office', 'document', ['Word', 'DOCX', 'Markdown', '排版生成']],
+      ['xlsx_sheets', 'office', 'document', ['Excel', 'XLSX', '工作表', '只读预览']],
+      ['csv_to_xlsx', 'office', 'document', ['CSV', 'Excel', 'XLSX']],
+      ['pptx_details_extract', 'office', 'document', ['PPT', 'PPTX', '表格', '备注提取']],
+      ['pdf_inspect', 'office', 'document', ['PDF', '元数据', '文档信息']],
+      ['doc_to_markdown', 'office', 'document', ['Markdown', 'DOCX', 'PDF', '多格式']],
+      ['html_to_pdf', 'office', 'document', ['HTML', 'PDF', '导出']],
+      ['docx_to_pdf', 'office', 'document', ['Word', 'DOCX', 'PDF', '转换']],
+      ['image_ocr', 'office', 'document', ['OCR', '图片识别', '文字提取']],
+      ['pdf_ocr_text', 'office', 'document', ['PDF', 'OCR', '扫描件', '文字识别']],
       ['bio_sequence_stats', 'research', 'statistical_analysis', ['生物', 'DNA', '序列', 'GC含量']],
       ['bio_motif_search', 'research', 'retrieval', ['生物', 'DNA', '基序', '序列检索']],
       ['bio_reverse_complement', 'research', 'data_processing', ['生物', 'DNA', '序列', '反向互补']],
       ['bio_translate', 'research', 'data_processing', ['生物', 'DNA', '蛋白质', '翻译']],
       ['bio_protein_molecular_weight', 'research', 'algorithm', ['生物', '蛋白质', '分子量']],
-      ['pptx_export', 'office', 'document_generation', ['演示', 'PPT', '幻灯片', '导出']],
+      ['pptx_export', 'office', 'document', ['演示', 'PPT', '幻灯片', '导出']],
     ],
   );
   assert.deepEqual(items[0].classification, {
@@ -343,7 +348,7 @@ test('catalog text search covers both disciplines, aliases, tags and combined ke
     );
   }
   assert.equal(queryAdditions({ tools }, { q: '办公' }).total, 22);
-  assert.equal(queryAdditions({ tools }, { q: '文本提取' }).total, 11);
+  assert.equal(queryAdditions({ tools }, { q: '文本提取' }).total, 10);
   assert.equal(queryAdditions({ tools }, { q: '格式转换' }).total, 10);
   assert.equal(queryAdditions({ tools }, { q: '电子表格 xLsX' }).total, 1);
   assert.equal(queryAdditions({ tools }, { q: 'OCR' }).total, 2);

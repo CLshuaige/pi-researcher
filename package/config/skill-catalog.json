@@ -4,9 +4,10 @@
   "skills": [
     {
       "id": "slides",
-      "name": "演示文稿设计",
+      "name": "PPT设计",
+      "aliases": ["演示文稿设计", "文档生成"],
       "summary": "用叙事与版式规范把研究结果整理成单文件 HTML 幻灯片，并通过 pptx_export 导出可编辑 PPTX。",
-      "classification": { "domain": "office", "toolType": "document_generation" },
+      "classification": { "domain": "office", "toolType": "document" },
       "tags": ["演示", "PPT", "版式", "叙事"],
       "category": "通用技能",
       "scope": "both",

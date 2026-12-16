@@ -127,7 +127,9 @@ test('card and slash prompts contain only the task, never the tool identifier or
   request,
   h,
 }) => {
-  const catalog = await (await request.get(`${h.url}/studioapi/additions`)).json();
+  const catalog = await (
+    await request.get(`${h.url}/studioapi/additions?pageSize=100`)
+  ).json();
   // Exercise selection even without an FDS runtime. This case never sends a message.
   await page.route('**/studioapi/additions?*', (route) =>
     route.fulfill({
@@ -519,7 +521,10 @@ test('SciToolWorld groups once by primary discipline and counts each filter agai
     '力学 9 个',
     '生物学 5 个',
   ]);
-  await expect(types.getByRole('button')).toHaveCount(13);
+  await expect(types.getByRole('button')).toHaveCount(11);
+  await expect(types.getByRole('button').first()).toHaveText('全部 38 个');
+  await expect(types.getByRole('button').nth(1)).toHaveText('文档 24 个');
+  await expect(types.getByRole('button', { name: /文本提取|格式转换|文档生成/ })).toHaveCount(0);
   await expect(types.getByRole('button', { name: /0 个$/ })).toHaveCount(2);
   await expect(types.locator('button:disabled')).toHaveCount(2);
   await expect(types.getByRole('button', { name: '机器学习 0 个' })).toBeDisabled();
@@ -536,24 +541,15 @@ test('SciToolWorld groups once by primary discipline and counts each filter agai
   await directions.getByRole('button', { name: '办公 23 个' }).click();
   await expect(cards).toHaveCount(23);
   await expect(types.getByRole('button', { name: '仿真 0 个' })).toBeDisabled();
-  await types.getByRole('button', { name: '文本提取 10 个' }).click();
-  await expect(cards.locator('strong')).toHaveText([
-    'PDF 文本提取',
-    'Word 文本提取',
-    'HTML 正文提取',
-    'PPT 文本提取',
-    'PDF 表格提取',
-    '查看 Excel 工作表',
-    'PPT 表格与备注提取',
-    'PDF 信息查看',
-    '图片 OCR 识别',
-    '扫描版 PDF 文字识别',
-  ]);
-  await expect(directions.getByRole('button', { name: '办公 10 个' })).toHaveAttribute(
+  await types.getByRole('button', { name: '文档 23 个' }).click();
+  await expect(cards).toHaveCount(23);
+  await expect(cards.locator('.cap-type')).toHaveText(Array(23).fill('文档'));
+  await expect(cards.locator('strong').first()).toHaveText('PPT设计');
+  await expect(directions.getByRole('button', { name: '办公 23 个' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await types.getByRole('button', { name: '格式转换 10 个' }).click();
+  await library.getByRole('textbox').fill('格式转换');
   await expect(cards.locator('strong')).toHaveText([
     'Excel 转 CSV',
     'Markdown 转 HTML',
@@ -591,7 +587,7 @@ test('SciToolWorld groups once by primary discipline and counts each filter agai
   await search.fill('PDF');
   await expect(cards).toHaveCount(0);
   await expect(library.getByRole('status')).toContainText('没有匹配的工具');
-  await expect(types.getByRole('button', { name: '文本提取 4 个' })).toBeEnabled();
+  await expect(types.getByRole('button', { name: '文档 10 个' })).toBeEnabled();
   await reset.click();
   await expect(search).toHaveValue('');
   await expect(cards).toHaveCount(38);
@@ -605,7 +601,9 @@ test('mobile multi-select keeps click order across discipline, type, search and 
   h,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  const catalog = await (await request.get(`${h.url}/studioapi/additions`)).json();
+  const catalog = await (
+    await request.get(`${h.url}/studioapi/additions?pageSize=100`)
+  ).json();
   // Make the selection path testable on workstations without an FDS installation.
   await page.route('**/studioapi/additions?*', (route) =>
     route.fulfill({
@@ -623,7 +621,7 @@ test('mobile multi-select keeps click order across discipline, type, search and 
   const directions = library.getByRole('group', { name: '科研方向' });
   await library.getByRole('button', { name: '多选' }).click();
   await directions.getByRole('button', { name: /办公/ }).click();
-  await library.getByRole('button', { name: /文本提取 10 个/ }).click();
+  await library.getByRole('button', { name: /文档 23 个/ }).click();
   const pdf = library.getByRole('button', { name: /PDF 文本提取/ });
   await pdf.click();
   await library.getByRole('button', { name: '重置筛选' }).click();
