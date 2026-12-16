@@ -518,7 +518,10 @@ test('SciToolWorld groups once by primary discipline and counts each filter agai
     '动力工程及工程热物理 1 个',
     '生物学 5 个',
   ]);
-  await expect(types.getByRole('button')).toHaveCount(13);
+  await expect(types.getByRole('button')).toHaveCount(11);
+  await expect(types.getByRole('button').first()).toHaveText('全部 14 个');
+  await expect(types.getByRole('button').nth(1)).toHaveText('文档 8 个');
+  await expect(types.getByRole('button', { name: /文本提取|格式转换|文档生成/ })).toHaveCount(0);
   await expect(types.getByRole('button', { name: /0 个$/ })).toHaveCount(4);
   await expect(types.locator('button:disabled')).toHaveCount(4);
   await expect(types.getByRole('button', { name: '建模 0 个' })).toBeDisabled();
@@ -535,18 +538,15 @@ test('SciToolWorld groups once by primary discipline and counts each filter agai
   await directions.getByRole('button', { name: '办公 8 个' }).click();
   await expect(cards).toHaveCount(8);
   await expect(types.getByRole('button', { name: '仿真 0 个' })).toBeDisabled();
-  await types.getByRole('button', { name: '文本提取 4 个' }).click();
-  await expect(cards.locator('strong')).toHaveText([
-    'PDF 文本提取',
-    'Word 文本提取',
-    'HTML 正文提取',
-    'PPT 文本提取',
-  ]);
-  await expect(directions.getByRole('button', { name: '办公 4 个' })).toHaveAttribute(
+  await types.getByRole('button', { name: '文档 8 个' }).click();
+  await expect(cards).toHaveCount(8);
+  await expect(cards.locator('.cap-type')).toHaveText(Array(8).fill('文档'));
+  await expect(cards.locator('strong').first()).toHaveText('PPT设计');
+  await expect(directions.getByRole('button', { name: '办公 8 个' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await types.getByRole('button', { name: '格式转换 2 个' }).click();
+  await library.getByRole('textbox').fill('格式转换');
   await expect(cards.locator('strong')).toHaveText(['Excel 转 CSV', 'Markdown 转 HTML']);
   await reset.click();
   for (const name of ['安全科学与工程', '动力工程及工程热物理']) {
@@ -573,7 +573,7 @@ test('SciToolWorld groups once by primary discipline and counts each filter agai
   await search.fill('PDF');
   await expect(cards).toHaveCount(0);
   await expect(library.getByRole('status')).toContainText('没有匹配的工具');
-  await expect(types.getByRole('button', { name: '文本提取 1 个' })).toBeEnabled();
+  await expect(types.getByRole('button', { name: '文档 1 个' })).toBeEnabled();
   await reset.click();
   await expect(search).toHaveValue('');
   await expect(cards).toHaveCount(14);
@@ -605,7 +605,7 @@ test('mobile multi-select keeps click order across discipline, type, search and 
   const directions = library.getByRole('group', { name: '科研方向' });
   await library.getByRole('button', { name: '多选' }).click();
   await directions.getByRole('button', { name: /办公/ }).click();
-  await library.getByRole('button', { name: /文本提取 4 个/ }).click();
+  await library.getByRole('button', { name: /文档 8 个/ }).click();
   const pdf = library.getByRole('button', { name: /PDF 文本提取/ });
   await pdf.click();
   await library.getByRole('button', { name: '重置筛选' }).click();

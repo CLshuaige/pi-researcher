@@ -139,6 +139,7 @@ const disciplines: Record<string, string> = {
 
 // Order here is the display order, including types without a listed tool.
 const toolTypes = {
+  document: '文档',
   simulation: '仿真',
   algorithm: '算法',
   modeling: '建模',
@@ -148,9 +149,6 @@ const toolTypes = {
   statistical_analysis: '统计分析',
   visualization: '可视化',
   retrieval: '检索',
-  text_extraction: '文本提取',
-  format_conversion: '格式转换',
-  document_generation: '文档生成',
 };
 
 export const taxonomy = { fields, disciplines, toolTypes };
