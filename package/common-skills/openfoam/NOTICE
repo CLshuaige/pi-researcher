@@ -1,0 +1,5 @@
+Portions of these skills are adapted from:
+- svd-ai-lab/sim-plugin-openfoam (Apache-2.0), converted from ESI to OpenFOAM Foundation conventions.
+- SciMate-AI/HPC-Skills (MIT).
+
+Changes: fork-pinned to OpenFOAM Foundation (v13 default, v10 fallback); re-chunked into LLMBench frontmatter skill files.

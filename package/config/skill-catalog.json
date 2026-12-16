@@ -15,6 +15,91 @@
       "availability": { "kind": "path", "path": "package/common-skills/slides/SKILL.md" }
     },
     {
+      "id": "fds",
+      "name": "火灾与烟气模拟",
+      "aliases": ["FDS", "火灾模拟", "消防工程"],
+      "summary": "用 FDS 完成火灾动力学模拟，产出热释放速率、测点温度与烟气时间序列，可直接用于烟气输运、喷淋与排烟分析。",
+      "classification": {
+        "domain": "research",
+        "primaryDiscipline": "0837",
+        "relatedDisciplines": ["0807"],
+        "toolType": "simulation"
+      },
+      "tags": ["火灾", "烟气", "热释放", "CFD"],
+      "category": "科学计算",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "path", "path": "package/common-skills/fds/SKILL.md" }
+    },
+    {
+      "id": "su2",
+      "name": "可压缩气动仿真",
+      "aliases": ["SU2", "气动分析", "翼型计算"],
+      "summary": "用 SU2 做可压缩气动与 CFD 计算，产出收敛历史、升阻力与流场结果，适用于翼型、叶栅与内外流分析。",
+      "classification": {
+        "domain": "research",
+        "primaryDiscipline": "0825",
+        "relatedDisciplines": ["0801"],
+        "toolType": "simulation"
+      },
+      "tags": ["气动", "叶栅", "可压缩流", "CFD"],
+      "category": "科学计算",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "path", "path": "package/common-skills/su2/SKILL.md" }
+    },
+    {
+      "id": "calculix",
+      "name": "结构与热分析",
+      "aliases": ["CalculiX", "有限元分析", "结构强度"],
+      "summary": "用 CalculiX 做有限元分析，产出位移、应力、模态频率与温度场，适用于结构强度、振动与稳态传热评估。",
+      "classification": {
+        "domain": "research",
+        "primaryDiscipline": "0801",
+        "relatedDisciplines": ["0802"],
+        "toolType": "simulation"
+      },
+      "tags": ["结构强度", "模态", "有限元", "传热"],
+      "category": "科学计算",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "path", "path": "package/common-skills/calculix/SKILL.md" }
+    },
+    {
+      "id": "openfoam",
+      "name": "通用流体与传热",
+      "aliases": ["OpenFOAM", "CFD", "湍流计算"],
+      "summary": "用 OpenFOAM 运行通用 CFD 与传热算例，产出残差历史与流场结果，适用于不可压缩流、湍流、共轭传热与多相流。",
+      "classification": {
+        "domain": "research",
+        "primaryDiscipline": "0807",
+        "relatedDisciplines": ["0801"],
+        "toolType": "simulation"
+      },
+      "tags": ["流体", "湍流", "传热", "CFD"],
+      "category": "科学计算",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "path", "path": "package/common-skills/openfoam/SKILL.md" }
+    },
+    {
+      "id": "meep",
+      "name": "电磁 FDTD 仿真",
+      "aliases": ["Meep", "光学仿真", "电磁计算"],
+      "summary": "用 Meep 运行 FDTD 电磁算例，产出透射反射谱、共振频率与场结果，并按冻结参考数据自动评分，适用于薄膜、超表面与微腔。",
+      "classification": {
+        "domain": "research",
+        "primaryDiscipline": "0803",
+        "relatedDisciplines": ["0702"],
+        "toolType": "simulation"
+      },
+      "tags": ["电磁", "光学", "FDTD", "共振"],
+      "category": "科学计算",
+      "scope": "both",
+      "added": true,
+      "availability": { "kind": "path", "path": "package/common-skills/meep/SKILL.md" }
+    },
+    {
       "id": "research-task",
       "name": "任务解析",
       "summary": "把用户想法细化为可执行的研究任务，澄清关键歧义并产出 task.md。",

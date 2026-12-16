@@ -14,8 +14,18 @@ export interface Capability extends AdditionEntry {
   search: string;
 }
 
+// Solver skills submit to the remote solver service; the click prompt states the
+// physical inputs to settle first so the first tool call already carries them.
+const solverPrompts: Record<string, string> = {
+  fds: `请用 FDS 完成一次可复现的火灾模拟。开始前列出场景尺寸、火源位置与热释放速率、开口/排烟条件、模拟时长，以及需要输出的测点（ID、物理量、坐标）和采样间隔；给出默认值、单位与修改影响，允许我改后重跑。执行后请给出热释放速率曲线、关键测点温度与烟气结果、是否通过校验，并说明结论与局限。`,
+  su2: `请用 SU2 完成一次可复现的可压缩气动算例。开始前列出来流马赫数、攻角、雷诺数与湍流模型、参考量、网格来源，以及关注的观测量；给出默认值与修改影响，允许我改后重跑。请使用我提供的网格；我没有网格时先说明需要哪种格式。执行后请给出收敛情况、升阻力等关键量、是否通过校验，并说明结论与局限。`,
+  calculix: `请用 CalculiX 完成一次可复现的有限元分析。开始前确认分析类型（静力/模态/稳态传热）、材料参数、约束与载荷、单位制、网格来源，以及需要的输出量；给出默认值与修改影响，允许我改后重跑。执行后请给出位移/应力/模态频率或温度场的关键数值、是否通过校验，并说明结论与局限。`,
+  openfoam: `请用 OpenFOAM 完成一次可复现的 CFD 或传热算例。开始前列出流体属性、湍流模型、边界条件、是否传热、网格来源、收敛或终止条件，以及关注的观测量；给出默认值与修改影响，允许我改后重跑。执行后请给出残差收敛情况、关键观测量、是否通过校验，并说明结论与局限。`,
+  meep: `请用 Meep 完成一次 FDTD 电磁仿真。先根据我的描述从服务端预置案例中选定案例编号并说明理由；若没有匹配案例，请列出可用案例让我选。执行后请给出透射/反射谱的关键数值、共振特征、与冻结参考的偏差和是否通过校验，并说明结论与局限。`,
+};
+
 function capabilityPrompt({ kind, id, summary }: AdditionEntry): string {
-  if (kind === 'skill') return summary;
+  if (kind === 'skill') return solverPrompts[id] ?? summary;
   switch (id) {
     case 'fds_simulate':
       return experimentPrompt;
@@ -137,17 +147,26 @@ export function filterCapabilities(
     groups.get(group)!.push(card);
     total++;
   }
-  const facets = (counts: Map<string, number>, labels: Record<string, string>): CapabilityFacet[] =>
-    Array.from(counts, ([id, count]) => ({ id, label: labels[id] ?? id, count }));
-  const directionFacets = facets(directions, {
+  // Empty facets are noise: hide anything with no matching card, but keep the
+  // active option so the user can always clear their own filter.
+  const facets = (
+    counts: Map<string, number>,
+    labels: Record<string, string>,
+    active: string,
+  ): CapabilityFacet[] =>
+    Array.from(counts, ([id, count]) => ({ id, label: labels[id] ?? id, count })).filter(
+      ({ id, count }) => count > 0 || id === active,
+    );
+  const directionLabels = {
     all: '全部',
     office: '办公',
     other: '其他',
     ...taxonomy.disciplines,
-  });
+  };
+  const directionFacets = facets(directions, directionLabels, direction);
   return {
     directions: directionFacets,
-    types: facets(types, { all: '全部', ...taxonomy.toolTypes }),
+    types: facets(types, { all: '全部', ...taxonomy.toolTypes }, toolType),
     groups: directionFacets
       .filter(({ id }) => groups.has(id))
       .map(({ id, label }) => ({ id, label, cards: groups.get(id)! })),

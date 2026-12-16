@@ -55,13 +55,16 @@ test('the shipped skill catalog keeps the stock stages and adds our own skills',
     stock,
   );
   const added = catalog.skills.filter((skill) => skill.added === true);
-  assert.deepEqual(added.map((skill) => skill.id), ['slides']);
+  assert.deepEqual(
+    added.map((skill) => skill.id),
+    ['slides', 'fds', 'su2', 'calculix', 'openfoam', 'meep'],
+  );
   for (const skill of stock.map((id) => catalog.skills.find((item) => item.id === id)!).concat(added)) {
     assert.ok(skill.name.trim(), `${skill.id} 缺少中文名称`);
     assert.ok(skill.tags.length, `${skill.id} 缺少标签`);
   }
   for (const skill of catalog.skills) {
-    const expected = skill.added === true ? 'package/common-skills/slides/SKILL.md' : `package/skills/${skill.id}/SKILL.md`;
+    const expected = skill.added === true ? `package/common-skills/${skill.id}/SKILL.md` : `package/skills/${skill.id}/SKILL.md`;
     assert.ok(skill.availability?.path?.endsWith(expected), `${skill.id} 的实现路径不对`);
   }
 });
@@ -124,16 +127,6 @@ test('additions only return capabilities flagged added=true', async () => {
   assert.deepEqual(
     page.items.map((item) => `${item.kind}:${item.id}`),
     [
-      'tool:fds_simulate',
-      'tool:list_simulation_solvers',
-      'tool:prepare_solver_simulation',
-      'tool:start_solver_simulation',
-      'tool:get_solver_simulation_status',
-      'tool:get_solver_simulation_result',
-      'tool:list_solver_artifacts',
-      'tool:read_solver_artifact',
-      'tool:stop_solver_simulation',
-      'tool:repair_solver_simulation',
       'tool:pdf_text_extract',
       'tool:docx_text_extract',
       'tool:xlsx_to_csv',
@@ -162,13 +155,18 @@ test('additions only return capabilities flagged added=true', async () => {
       'tool:bio_protein_molecular_weight',
       'tool:pptx_export',
       'skill:slides',
+      'skill:fds',
+      'skill:su2',
+      'skill:calculix',
+      'skill:openfoam',
+      'skill:meep',
     ],
   );
-  assert.equal(page.total, 38);
-  assert.equal(page.items[0].name, '火灾仿真');
+  assert.equal(page.total, 33);
+  assert.equal(page.items[0].name, 'PDF 文本提取');
   assert.deepEqual(page.kinds, [
-    { name: 'tool', count: 37 },
-    { name: 'skill', count: 1 },
+    { name: 'tool', count: 27 },
+    { name: 'skill', count: 6 },
   ]);
   // The mixed list carries the same fields and the added marker for both kinds.
   const skill = page.items.find((item) => item.kind === 'skill')!;
@@ -176,7 +174,7 @@ test('additions only return capabilities flagged added=true', async () => {
   assert.equal(skill.name, 'PPT设计');
   assert.deepEqual(skill.classification, { domain: 'office', toolType: 'document' });
   const catalog = { tools: tools.tools, skills: skills.skills };
-  assert.equal(queryAdditions(catalog, { q: '文档' }).total, 24);
+  assert.equal(queryAdditions(catalog, { q: '文档' }).total, 23);
   assert.equal(queryAdditions(catalog, { q: '文档生成' }).total, 3);
   for (const q of ['PPT设计', '演示文稿设计']) {
     assert.deepEqual(queryAdditions(catalog, { q }).items.map((item) => item.id), ['slides']);
@@ -186,7 +184,7 @@ test('additions only return capabilities flagged added=true', async () => {
   assert.equal(skill.added, true);
   assert.equal(skill.available, true);
   for (const item of page.items) assert.equal(item.added, true);
-  assert.deepEqual(page.items.filter((item) => item.kind === 'skill').length, 1);
+  assert.deepEqual(page.items.filter((item) => item.kind === 'skill').length, 6);
 });
 
 test('additions mix tools and skills, filter by kind, tag and text, and paginate', () => {
@@ -236,7 +234,7 @@ test('the added flag must be a boolean when present', () => {
 test('SciToolWorld publishes the 2022 discipline dictionary and the curated tool classifications', async () => {
   const { tools } = await readToolCatalog(root);
   const { items, taxonomy } = queryAdditions({ tools }, { root, pageSize: 100 });
-  assert.equal(tools.filter((entry) => !entry.added).length, 28);
+  assert.equal(tools.filter((entry) => !entry.added).length, 29);
   assert.equal(Object.keys(taxonomy.fields).length, 14);
   assert.equal(Object.keys(taxonomy.disciplines).length, 117);
   for (const code of Object.keys(taxonomy.disciplines)) {
@@ -266,21 +264,6 @@ test('SciToolWorld publishes the 2022 discipline dictionary and the curated tool
       tags,
     ]),
     [
-      [
-        'fds_simulate',
-        'research',
-        'simulation',
-        ['FDS', 'CFD', '火灾动力学', '烟气输运', '热传递'],
-      ],
-      ["list_simulation_solvers", "research", "data_acquisition", ["求解器", "环境检查", "预置案例"]],
-      ["prepare_solver_simulation", "research", "modeling", ["求解器", "输入生成", "CAE"]],
-      ["start_solver_simulation", "research", "simulation", ["求解器", "任务提交", "作业调度"]],
-      ["get_solver_simulation_status", "research", "data_acquisition", ["求解器", "状态查询", "轮询"]],
-      ["get_solver_simulation_result", "research", "data_processing", ["求解器", "结果摘要", "校验"]],
-      ["list_solver_artifacts", "research", "retrieval", ["求解器", "产物清单", "日志"]],
-      ["read_solver_artifact", "research", "document", ["求解器", "文本读取", "日志"]],
-      ["stop_solver_simulation", "research", "simulation", ["求解器", "任务控制", "停止"]],
-      ["repair_solver_simulation", "research", "simulation", ["求解器", "失败修复", "重试"]],
       ['pdf_text_extract', 'office', 'document', ['PDF', '文字层', '分页读取']],
       ['docx_text_extract', 'office', 'document', ['Word', 'DOCX', '段落提取', '表格提取']],
       ['xlsx_to_csv', 'office', 'document', ['Excel', 'XLSX', 'CSV', '工作表']],
@@ -316,16 +299,15 @@ test('SciToolWorld publishes the 2022 discipline dictionary and the curated tool
     ],
   );
   assert.deepEqual(items[0].classification, {
-    domain: 'research',
-    primaryDiscipline: '0837',
-    relatedDisciplines: ['0807'],
-    toolType: 'simulation',
+    domain: 'office',
+    toolType: 'document',
   });
-  assert.deepEqual(items[0].aliases, ['计算流体力学', '火灾模拟', '消防工程']);
+  assert.deepEqual(items[0].aliases, ['PDF 取文', '按页提取']);
 });
 
 test('catalog text search covers both disciplines, aliases, tags and combined keywords', async () => {
-  const { tools } = await readToolCatalog(root);
+  const [tools, skills] = await Promise.all([readToolCatalog(root), readSkillCatalog(root)]);
+  const catalog = { tools: tools.tools, skills: skills.skills };
   for (const q of [
     'cfD',
     ' FDS ',
@@ -339,19 +321,21 @@ test('catalog text search covers both disciplines, aliases, tags and combined ke
     '工学 CFD',
     '仿真 烟气输运',
   ]) {
-    const matched = queryAdditions({ tools }, { q }).items.map((entry) => entry.id);
-    if (q === ' FDS ') assert.ok(matched.includes('fds_simulate'), q);
-    else assert.deepEqual(matched, ['fds_simulate'], q);
     assert.ok(
-      queryTools(tools, { q }).items.some((entry) => entry.id === 'fds_simulate'),
+      queryTools(tools.tools, { q }).items.some((entry) => entry.id === 'fds_simulate'),
+      q,
+    );
+    if (q === '计算流体力学') continue;
+    assert.ok(
+      queryAdditions(catalog, { q }).items.some((entry) => entry.id === 'fds'),
       q,
     );
   }
-  assert.equal(queryAdditions({ tools }, { q: '办公' }).total, 22);
-  assert.equal(queryAdditions({ tools }, { q: '文本提取' }).total, 10);
-  assert.equal(queryAdditions({ tools }, { q: '格式转换' }).total, 10);
-  assert.equal(queryAdditions({ tools }, { q: '电子表格 xLsX' }).total, 1);
-  assert.equal(queryAdditions({ tools }, { q: 'OCR' }).total, 2);
+  assert.equal(queryAdditions(catalog, { q: '办公' }).total, 23);
+  assert.equal(queryAdditions(catalog, { q: '文本提取' }).total, 10);
+  assert.equal(queryAdditions(catalog, { q: '格式转换' }).total, 10);
+  assert.equal(queryAdditions(catalog, { q: '电子表格 xLsX' }).total, 1);
+  assert.equal(queryAdditions(catalog, { q: 'OCR' }).total, 2);
 });
 
 test('validation rejects malformed classifications and misleading labels on listed tools', () => {
@@ -413,7 +397,7 @@ test('validation rejects malformed classifications and misleading labels on list
 });
 
 test('new disciplines and a second related discipline appear without changing the UI', async () => {
-  const { tools } = await readToolCatalog(root);
+  const [tools, skills] = await Promise.all([readToolCatalog(root), readSkillCatalog(root)]);
   const next: ToolEntry = {
     ...tool('ocean_plot', '剖面图', ['NetCDF', '剖面绘图']),
     added: true,
@@ -425,21 +409,32 @@ test('new disciplines and a second related discipline appear without changing th
     },
   };
   const { items, taxonomy } = queryAdditions(
-    validateCatalog({ version: 1, tools: [...tools, next] }),
+    {
+      tools: validateCatalog({ version: 1, tools: [...tools.tools, next] }).tools,
+      skills: skills.skills,
+    },
     { pageSize: 100 },
   );
   const entries = capabilities(items, taxonomy);
   const view = (direction = 'all', type = 'all', q = '') =>
     filterCapabilities(entries, taxonomy, q, direction, type);
   const all = view();
-  assert.equal(all.total, 38);
+  assert.equal(all.total, 34);
   assert.equal(all.groups[0].id, 'office');
-  assert.equal(all.groups.flatMap((group) => group.cards).length, 38);
+  assert.equal(all.groups.flatMap((group) => group.cards).length, 34);
   assert.equal(all.groups.find((group) => group.id === '0707')?.cards[0].id, 'ocean_plot');
-  assert.equal(view('0807').total, 2);
-  assert.equal(view('0702').total, 1);
+  assert.equal(view('0807').total, 3);
+  assert.equal(view('0702').total, 2);
+  assert.equal(view('0807', 'simulation').total, 2);
+  assert.equal(view('0807', 'simulation').types.find(({ id }) => id === 'simulation')?.count, 2);
   assert.equal(view('0807', 'visualization').total, 1);
-  assert.equal(view('0807', 'visualization').types.find(({ id }) => id === 'simulation')?.count, 1);
+  assert.equal(view('0807').types.some(({ id }) => id === 'document'), false);
+  // Zero-count facets are hidden so the filter rows only offer reachable choices.
+  assert.equal(view('office', 'all').types.some(({ id }) => id === 'visualization'), false);
+  assert.equal(
+    view('office', 'all').directions.filter(({ id, count }) => count === 0 && id !== 'office').length,
+    0,
+  );
   assert.equal(view('office', 'all', '物理学').total, 0);
   assert.equal(
     view('office', 'all', '物理学').directions.find(({ id }) => id === '0707')?.count,
