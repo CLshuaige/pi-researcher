@@ -119,7 +119,7 @@ test('category filter narrows before text search', () => {
 
 test('additions only return capabilities flagged added=true', async () => {
   const [tools, skills] = await Promise.all([readToolCatalog(root), readSkillCatalog(root)]);
-  const page = queryAdditions({ tools: tools.tools, skills: skills.skills }, { root });
+  const page = queryAdditions({ tools: tools.tools, skills: skills.skills }, { root, pageSize: 100 });
   assert.deepEqual(
     page.items.map((item) => `${item.kind}:${item.id}`),
     [
@@ -130,6 +130,21 @@ test('additions only return capabilities flagged added=true', async () => {
       'tool:markdown_to_html',
       'tool:html_to_text',
       'tool:pptx_text_extract',
+      'tool:pdf_tables_extract',
+      'tool:pdf_render_pages',
+      'tool:pdf_merge',
+      'tool:pdf_extract_pages',
+      'tool:docx_to_html',
+      'tool:docx_from_markdown',
+      'tool:xlsx_sheets',
+      'tool:csv_to_xlsx',
+      'tool:pptx_details_extract',
+      'tool:pdf_inspect',
+      'tool:doc_to_markdown',
+      'tool:html_to_pdf',
+      'tool:docx_to_pdf',
+      'tool:image_ocr',
+      'tool:pdf_ocr_text',
       'tool:bio_sequence_stats',
       'tool:bio_motif_search',
       'tool:bio_reverse_complement',
@@ -139,10 +154,10 @@ test('additions only return capabilities flagged added=true', async () => {
       'skill:slides',
     ],
   );
-  assert.equal(page.total, 14);
+  assert.equal(page.total, 29);
   assert.equal(page.items[0].name, '火灾仿真');
   assert.deepEqual(page.kinds, [
-    { name: 'tool', count: 13 },
+    { name: 'tool', count: 28 },
     { name: 'skill', count: 1 },
   ]);
   // The mixed list carries the same fields and the added marker for both kinds.

@@ -46,7 +46,7 @@ test('manifests are discovered from package/extensions/*/manifest.json', (t) => 
 
   const shipped = findManifestsSync(ROOT).find((item) => item.env === 'docs');
   assert.ok(shipped, 'docs manifest should exist in the repo');
-  assert.deepEqual(shipped!.modules, ['pypdf', 'docx', 'openpyxl', 'pptx', 'markdown', 'bs4']);
+  assert.deepEqual(shipped!.modules, ['pypdf', 'docx', 'openpyxl', 'pptx', 'markdown', 'bs4', 'pdfplumber', 'pypdfium2', 'mammoth']);
 
   const bio = findManifestsSync(ROOT).find((item) => item.env === 'bio');
   assert.ok(bio, 'bio manifest should exist in the repo');

@@ -1,0 +1,6 @@
+{
+  "env": "markitdown",
+  "requirements": "requirements.txt",
+  "modules": ["markitdown"],
+  "python": ">=3.10"
+}

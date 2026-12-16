@@ -12,7 +12,7 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Type } from 'typebox';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
@@ -32,15 +32,23 @@ export const DOC_TOOL_IDS = [
   'markdown_to_html',
   'html_to_text',
   'pptx_text_extract',
+  'pptx_details_extract',
+  'pdf_tables_extract',
+  'pdf_render_pages',
+  'pdf_merge',
+  'pdf_extract_pages',
+  'docx_to_html',
+  'docx_from_markdown',
+  'xlsx_sheets',
+  'csv_to_xlsx',
+  'pdf_inspect',
 ] as const;
-
-const FILE_TOOLS = new Set<string>(['pdf_text_extract', 'docx_text_extract', 'xlsx_to_csv', 'pptx_text_extract']);
 
 export const DOCS_MANIFEST: ToolEnvManifest = {
   env: 'docs',
   extension: 'docs',
   requirements: fileURLToPath(new URL('./requirements.txt', import.meta.url)),
-  modules: ['pypdf', 'docx', 'openpyxl', 'markdown', 'bs4'],
+  modules: ['pypdf', 'docx', 'openpyxl', 'pptx', 'markdown', 'bs4', 'pdfplumber', 'pypdfium2', 'mammoth'],
   python: '>=3.8',
 };
 
@@ -90,8 +98,8 @@ function killTree(pid: number | undefined): void {
 
 /** Validate the request and turn workspace paths into the runner's argument shape. */
 function prepareArguments(root: string, tool: string, args: Record<string, unknown>): Record<string, unknown> {
-  if (FILE_TOOLS.has(tool)) {
-    const raw = args.path;
+  if (!(DOC_TOOL_IDS as readonly string[]).includes(tool)) throw new Error(`未知的文档工具：${tool}`);
+  const requireFile = (raw: unknown): string => {
     if (typeof raw !== 'string' || !raw.trim()) throw new Error('缺少工作区内的文件路径 path');
     const resolved = workspacePath(root, raw);
     let isFile = false;
@@ -101,19 +109,128 @@ function prepareArguments(root: string, tool: string, args: Record<string, unkno
       isFile = false;
     }
     if (!isFile) throw new Error(`文档输入不可用：${raw}`);
-    const { path: _raw, startPage, maxPages, includeTables, sheet, maxRows, timeoutSeconds: _timeout, ...rest } = args;
-    return {
-      ...rest,
-      path: resolved,
-      ...(startPage !== undefined ? { start_page: startPage } : {}),
-      ...(maxPages !== undefined ? { max_pages: maxPages } : {}),
-      ...(includeTables !== undefined ? { include_tables: includeTables } : {}),
-      ...(sheet !== undefined ? { sheet } : {}),
-      ...(maxRows !== undefined ? { max_rows: maxRows } : {}),
-    };
-  }
+    return resolved;
+  };
+  const requireOutput = (raw: unknown, extension: string): string => {
+    if (typeof raw !== 'string' || !raw.trim()) throw new Error('缺少输出路径 outputPath');
+    const resolved = workspacePath(root, raw);
+    if (extname(resolved).toLowerCase() !== extension) throw new Error(`输出文件扩展名必须是 ${extension}`);
+    return resolved;
+  };
   const { timeoutSeconds: _timeout, ...rest } = args;
-  return rest;
+
+  switch (tool) {
+    case 'pdf_text_extract':
+    case 'docx_text_extract':
+    case 'xlsx_to_csv': {
+      const path = requireFile(args.path);
+      const { path: _raw, startPage, maxPages, includeTables, sheet, maxRows, ...tail } = rest;
+      return {
+        ...tail,
+        path,
+        ...(startPage !== undefined ? { start_page: startPage } : {}),
+        ...(maxPages !== undefined ? { max_pages: maxPages } : {}),
+        ...(includeTables !== undefined ? { include_tables: includeTables } : {}),
+        ...(sheet !== undefined ? { sheet } : {}),
+        ...(maxRows !== undefined ? { max_rows: maxRows } : {}),
+      };
+    }
+    case 'pptx_text_extract':
+    case 'pptx_details_extract':
+    case 'xlsx_sheets':
+    case 'pdf_inspect': {
+      const { path: _raw, ...tail } = rest;
+      return { ...tail, path: requireFile(args.path) };
+    }
+    case 'docx_to_html': {
+      const { path: _raw, outputPath, style, ...tail } = rest;
+      return {
+        ...tail,
+        path: requireFile(args.path),
+        ...(outputPath !== undefined
+          ? { output_path: requireOutput(outputPath, '.html'), workspace_root: root }
+          : {}),
+        ...(style !== undefined ? { style } : {}),
+      };
+    }
+    case 'pdf_tables_extract': {
+      const { path: _raw, startPage, maxPages, maxTables, ...tail } = rest;
+      return {
+        ...tail,
+        path: requireFile(args.path),
+        ...(startPage !== undefined ? { start_page: startPage } : {}),
+        ...(maxPages !== undefined ? { max_pages: maxPages } : {}),
+        ...(maxTables !== undefined ? { max_tables: maxTables } : {}),
+      };
+    }
+    case 'pdf_render_pages': {
+      const path = requireFile(args.path);
+      const { path: _raw, startPage, maxPages, dpi, outputDir, ...tail } = rest;
+      const targetDir =
+        typeof outputDir === 'string' && outputDir.trim()
+          ? workspacePath(root, outputDir)
+          : workspacePath(root, `renders/${basename(path, extname(path))}`);
+      return {
+        ...tail,
+        path,
+        output_dir: targetDir,
+        workspace_root: root,
+        ...(startPage !== undefined ? { start_page: startPage } : {}),
+        ...(maxPages !== undefined ? { max_pages: maxPages } : {}),
+        ...(dpi !== undefined ? { dpi } : {}),
+      };
+    }
+    case 'pdf_merge': {
+      if (!Array.isArray(args.inputs) || !args.inputs.length) throw new Error('inputs 必须是非空数组');
+      const inputs = args.inputs.map((item) => {
+        if (typeof item === 'string') return { path: requireFile(item) };
+        if (!item || typeof item !== 'object') throw new Error('inputs 的每一项需要 path');
+        const entry = item as { path?: unknown; pages?: unknown };
+        return {
+          path: requireFile(entry.path),
+          ...(entry.pages !== undefined ? { pages: String(entry.pages) } : {}),
+        };
+      });
+      return {
+        inputs,
+        output_path: requireOutput(args.outputPath, '.pdf'),
+        workspace_root: root,
+      };
+    }
+    case 'pdf_extract_pages': {
+      const { path: _raw, pages, outputPath, ...tail } = rest;
+      if (pages === undefined || pages === null || !String(pages).trim()) throw new Error('缺少要提取的页码 pages（如 "1-3,5"）');
+      return {
+        ...tail,
+        path: requireFile(args.path),
+        pages: String(pages),
+        output_path: requireOutput(outputPath, '.pdf'),
+        workspace_root: root,
+      };
+    }
+    case 'docx_from_markdown': {
+      const { markdown, outputPath, ...tail } = rest;
+      return {
+        ...tail,
+        markdown,
+        output_path: requireOutput(outputPath, '.docx'),
+        workspace_root: root,
+      };
+    }
+    case 'csv_to_xlsx': {
+      const { csvPath, outputPath, sheetName, delimiter, ...tail } = rest;
+      return {
+        ...tail,
+        csv_path: requireFile(csvPath),
+        output_path: requireOutput(outputPath, '.xlsx'),
+        workspace_root: root,
+        ...(sheetName !== undefined ? { sheet_name: sheetName } : {}),
+        ...(delimiter !== undefined ? { delimiter } : {}),
+      };
+    }
+    default:
+      return rest;
+  }
 }
 
 /**
@@ -367,5 +484,212 @@ export default function docsExtension(pi: ExtensionAPI) {
     ),
     execute: (_id, params, signal, _update, ctx) =>
       call(ctx.cwd, 'pptx_text_extract', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'pptx_details_extract',
+    label: 'PowerPoint tables and notes extraction',
+    description:
+      'Extract per-slide tables (cell text) and speaker notes from a .pptx presentation inside the research workspace. ' +
+      'Use together with pptx_text_extract when a deck contains data tables or presenter notes.',
+    parameters: Type.Object(
+      {
+        path: Type.String({ minLength: 1, description: '.pptx path, relative to the research workspace root.' }),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'pptx_details_extract', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'pdf_tables_extract',
+    label: 'PDF table extraction',
+    description:
+      'Extract tables from a PDF inside the research workspace as rows of text (pdfplumber). ' +
+      'Returns page number, rows, row/column counts for each detected table; pages without ruling lines may yield no tables.',
+    parameters: Type.Object(
+      {
+        path: Type.String({ minLength: 1, description: 'PDF path, relative to the research workspace root.' }),
+        startPage: Type.Optional(Type.Integer({ minimum: 1, maximum: 5000, description: 'First page (1-based). Default 1.' })),
+        maxPages: Type.Optional(Type.Integer({ minimum: 1, maximum: 500, description: 'Maximum pages to scan. Default 20.' })),
+        maxTables: Type.Optional(Type.Integer({ minimum: 1, maximum: 500, description: 'Maximum tables to return. Default 50.' })),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'pdf_tables_extract', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'pdf_render_pages',
+    label: 'Render PDF pages to PNG',
+    description:
+      'Render selected pages of a PDF inside the research workspace to PNG images (pypdfium2). ' +
+      'Useful to inspect figures, scanned pages or visual layout. Returns the written PNG paths relative to the workspace.',
+    parameters: Type.Object(
+      {
+        path: Type.String({ minLength: 1, description: 'PDF path, relative to the research workspace root.' }),
+        startPage: Type.Optional(Type.Integer({ minimum: 1, maximum: 5000, description: 'First page (1-based). Default 1.' })),
+        maxPages: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: 'Maximum pages to render. Default 5.' })),
+        dpi: Type.Optional(Type.Integer({ minimum: 72, maximum: 300, description: 'Resolution in DPI. Default 150.' })),
+        outputDir: Type.Optional(
+          Type.String({ description: 'Output folder inside the workspace; defaults to renders/<PDF name>.' }),
+        ),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'pdf_render_pages', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'pdf_merge',
+    label: 'Merge PDFs',
+    description:
+      'Merge several PDFs inside the research workspace into one new PDF (pypdf). ' +
+      'Each input may select pages (for example "1-3,5"); the output path must stay inside the workspace.',
+    parameters: Type.Object(
+      {
+        inputs: Type.Array(
+          Type.Union([
+            Type.String({ minLength: 1, description: 'PDF path relative to the workspace root.' }),
+            Type.Object(
+              {
+                path: Type.String({ minLength: 1 }),
+                pages: Type.Optional(Type.String({ minLength: 1, description: 'Pages to take, e.g. "1-3,5". Default all.' })),
+              },
+              { additionalProperties: false },
+            ),
+          ]),
+          { minItems: 1, maxItems: 50 },
+        ),
+        outputPath: Type.String({ minLength: 1, description: 'Output .pdf path inside the workspace.' }),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'pdf_merge', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'pdf_extract_pages',
+    label: 'Extract pages from PDF',
+    description:
+      'Copy selected pages of a PDF inside the research workspace into a new PDF (pypdf). ' +
+      'Pages use 1-based numbers or ranges, for example "1-3,5,8-10".',
+    parameters: Type.Object(
+      {
+        path: Type.String({ minLength: 1, description: 'Source PDF path relative to the workspace root.' }),
+        pages: Type.String({ minLength: 1, description: 'Pages to extract, e.g. "1-3,5".' }),
+        outputPath: Type.String({ minLength: 1, description: 'Output .pdf path inside the workspace.' }),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'pdf_extract_pages', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'docx_to_html',
+    label: 'Word to HTML',
+    description:
+      'Convert a .docx file inside the research workspace to HTML while keeping headings, lists, tables and images (mammoth). ' +
+      'Returns the semantic fragment plus a print-ready standalone document (report / academic / plain stylesheet); ' +
+      'pass outputPath to save that styled document as an .html file, then html_to_pdf can print it to PDF.',
+    parameters: Type.Object(
+      {
+        path: Type.String({ minLength: 1, description: '.docx path relative to the workspace root.' }),
+        outputPath: Type.Optional(
+          Type.String({ description: 'Optional .html path inside the workspace for the styled standalone document.' }),
+        ),
+        style: Type.Optional(
+          Type.Union([Type.Literal('report'), Type.Literal('academic'), Type.Literal('plain')], {
+            description: 'Print stylesheet for the standalone document. Default report.',
+          }),
+        ),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'docx_to_html', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'docx_from_markdown',
+    label: 'Write Word from Markdown',
+    description:
+      'Create a .docx file inside the research workspace from Markdown text (headings, paragraphs, bullet/numbered lists, tables, fenced code, quotes, bold/italic/code). ' +
+      'Use for Word deliverables; the output path must stay inside the workspace.',
+    parameters: Type.Object(
+      {
+        markdown: Type.String({ minLength: 1, maxLength: 200000, description: 'Markdown source text.' }),
+        outputPath: Type.String({ minLength: 1, description: 'Output .docx path inside the workspace.' }),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'docx_from_markdown', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'xlsx_sheets',
+    label: 'List Excel worksheets',
+    description:
+      'Describe an .xlsx workbook inside the research workspace: worksheet names, row/column counts and a small preview of each sheet. ' +
+      'Use before xlsx_to_csv when the sheet name is unknown.',
+    parameters: Type.Object(
+      {
+        path: Type.String({ minLength: 1, description: '.xlsx path relative to the workspace root.' }),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'xlsx_sheets', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'csv_to_xlsx',
+    label: 'Write Excel from CSV',
+    description:
+      'Create an .xlsx workbook inside the research workspace from a CSV file (UTF-8 or GB18030; numbers converted to numeric cells). ' +
+      'The output path must stay inside the workspace.',
+    parameters: Type.Object(
+      {
+        csvPath: Type.String({ minLength: 1, description: 'Source .csv path relative to the workspace root.' }),
+        outputPath: Type.String({ minLength: 1, description: 'Output .xlsx path inside the workspace.' }),
+        sheetName: Type.Optional(Type.String({ minLength: 1, maxLength: 31, description: 'Worksheet name. Default Sheet1.' })),
+        delimiter: Type.Optional(Type.String({ minLength: 1, maxLength: 1, description: 'CSV delimiter. Default comma.' })),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'csv_to_xlsx', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'pdf_inspect',
+    label: 'Inspect PDF metadata and outline',
+    description:
+      'Inspect a PDF inside the research workspace: page count, encryption flag, document metadata (title/author/dates), ' +
+      'bookmark outline with target pages and the page sizes of the first pages. Use before merging, splitting or rendering.',
+    parameters: Type.Object(
+      {
+        path: Type.String({ minLength: 1, description: 'PDF path relative to the workspace root.' }),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'pdf_inspect', params as Record<string, unknown>, signal),
   });
 }

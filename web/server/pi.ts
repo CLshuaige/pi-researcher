@@ -186,6 +186,9 @@ export class PiBridge {
       join(this.root, 'package/extensions/docs/index.ts'),
       join(this.root, 'package/extensions/bio/index.ts'),
       join(this.root, 'package/extensions/ppt/index.ts'),
+      join(this.root, 'package/extensions/markitdown/index.ts'),
+      join(this.root, 'package/extensions/pdf/index.ts'),
+      join(this.root, 'package/extensions/ocr/index.ts'),
       join(this.root, 'package/extensions/catalog/index.ts'),
     ];
     const optional = [
@@ -255,6 +258,9 @@ export class PiBridge {
           join(this.root, 'package/extensions/docs/index.ts'),
           join(this.root, 'package/extensions/bio/index.ts'),
           join(this.root, 'package/extensions/ppt/index.ts'),
+          join(this.root, 'package/extensions/markitdown/index.ts'),
+          join(this.root, 'package/extensions/pdf/index.ts'),
+          join(this.root, 'package/extensions/ocr/index.ts'),
           join(this.root, 'package/extensions/catalog/index.ts'),
         ].filter((path) => existsSync(path));
     const loader = new DefaultResourceLoader({

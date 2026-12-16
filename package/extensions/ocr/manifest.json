@@ -1,0 +1,6 @@
+{
+  "env": "ocr",
+  "requirements": "requirements.txt",
+  "modules": ["rapidocr", "onnxruntime", "pypdfium2", "PIL"],
+  "python": ">=3.10"
+}
