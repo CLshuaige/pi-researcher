@@ -127,7 +127,9 @@ test('card and slash prompts contain only the task, never the tool identifier or
   request,
   h,
 }) => {
-  const catalog = await (await request.get(`${h.url}/studioapi/additions`)).json();
+  const catalog = await (
+    await request.get(`${h.url}/studioapi/additions?pageSize=100`)
+  ).json();
   // Exercise selection even without an FDS runtime. This case never sends a message.
   await page.route('**/studioapi/additions?*', (route) =>
     route.fulfill({
@@ -507,20 +509,20 @@ test('SciToolWorld groups once by primary discipline and counts each filter agai
   const types = library.getByRole('group', { name: '工具类型' });
   const reset = library.getByRole('button', { name: '重置筛选' });
   await expect(library.getByRole('heading', { name: '探索科研工具' })).toBeVisible();
-  await expect(cards).toHaveCount(14);
+  await expect(cards).toHaveCount(29);
   await expect(library.getByRole('region')).toHaveCount(3);
   await expect(library.getByRole('region').first()).toHaveAccessibleName('办公');
-  await expect(library.getByRole('region', { name: '办公' }).locator('.cap-card')).toHaveCount(8);
+  await expect(library.getByRole('region', { name: '办公' }).locator('.cap-card')).toHaveCount(23);
   await expect(directions.getByRole('button')).toHaveText([
-    '全部 14 个',
-    '办公 8 个',
+    '全部 29 个',
+    '办公 23 个',
     '安全科学与工程 1 个',
     '动力工程及工程热物理 1 个',
     '生物学 5 个',
   ]);
   await expect(types.getByRole('button')).toHaveCount(11);
-  await expect(types.getByRole('button').first()).toHaveText('全部 14 个');
-  await expect(types.getByRole('button').nth(1)).toHaveText('文档 8 个');
+  await expect(types.getByRole('button').first()).toHaveText('全部 29 个');
+  await expect(types.getByRole('button').nth(1)).toHaveText('文档 23 个');
   await expect(types.getByRole('button', { name: /文本提取|格式转换|文档生成/ })).toHaveCount(0);
   await expect(types.getByRole('button', { name: /0 个$/ })).toHaveCount(4);
   await expect(types.locator('button:disabled')).toHaveCount(4);
@@ -535,19 +537,30 @@ test('SciToolWorld groups once by primary discipline and counts each filter agai
     '烟气输运',
     '热传递',
   ]);
-  await directions.getByRole('button', { name: '办公 8 个' }).click();
-  await expect(cards).toHaveCount(8);
+  await directions.getByRole('button', { name: '办公 23 个' }).click();
+  await expect(cards).toHaveCount(23);
   await expect(types.getByRole('button', { name: '仿真 0 个' })).toBeDisabled();
-  await types.getByRole('button', { name: '文档 8 个' }).click();
-  await expect(cards).toHaveCount(8);
-  await expect(cards.locator('.cap-type')).toHaveText(Array(8).fill('文档'));
+  await types.getByRole('button', { name: '文档 23 个' }).click();
+  await expect(cards).toHaveCount(23);
+  await expect(cards.locator('.cap-type')).toHaveText(Array(23).fill('文档'));
   await expect(cards.locator('strong').first()).toHaveText('PPT设计');
-  await expect(directions.getByRole('button', { name: '办公 8 个' })).toHaveAttribute(
+  await expect(directions.getByRole('button', { name: '办公 23 个' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
   await library.getByRole('textbox').fill('格式转换');
-  await expect(cards.locator('strong')).toHaveText(['Excel 转 CSV', 'Markdown 转 HTML']);
+  await expect(cards.locator('strong')).toHaveText([
+    'Excel 转 CSV',
+    'Markdown 转 HTML',
+    'PDF 页面渲染',
+    '合并 PDF',
+    '提取 PDF 页码',
+    'Word 转 HTML',
+    'CSV 转 Excel',
+    '文档转 Markdown',
+    'HTML 转 PDF',
+    'Word 转 PDF',
+  ]);
   await reset.click();
   for (const name of ['安全科学与工程', '动力工程及工程热物理']) {
     await directions.getByRole('button', { name: `${name} 1 个` }).click();
@@ -556,7 +569,7 @@ test('SciToolWorld groups once by primary discipline and counts each filter agai
       '火灾仿真',
     );
   }
-  await directions.getByRole('button', { name: '全部 14 个' }).click();
+  await directions.getByRole('button', { name: '全部 29 个' }).click();
   await types.getByRole('button', { name: '仿真 1 个' }).click();
   await expect(cards).toHaveCount(1);
   await expect(directions.getByRole('button', { name: '办公 0 个' })).toBeDisabled();
@@ -573,10 +586,10 @@ test('SciToolWorld groups once by primary discipline and counts each filter agai
   await search.fill('PDF');
   await expect(cards).toHaveCount(0);
   await expect(library.getByRole('status')).toContainText('没有匹配的工具');
-  await expect(types.getByRole('button', { name: '文档 1 个' })).toBeEnabled();
+  await expect(types.getByRole('button', { name: '文档 10 个' })).toBeEnabled();
   await reset.click();
   await expect(search).toHaveValue('');
-  await expect(cards).toHaveCount(14);
+  await expect(cards).toHaveCount(29);
   await expect(reset).toBeDisabled();
   expect(h.calls).toHaveLength(0);
 });
@@ -587,7 +600,9 @@ test('mobile multi-select keeps click order across discipline, type, search and 
   h,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  const catalog = await (await request.get(`${h.url}/studioapi/additions`)).json();
+  const catalog = await (
+    await request.get(`${h.url}/studioapi/additions?pageSize=100`)
+  ).json();
   // Make the selection path testable on workstations without an FDS installation.
   await page.route('**/studioapi/additions?*', (route) =>
     route.fulfill({
@@ -605,7 +620,7 @@ test('mobile multi-select keeps click order across discipline, type, search and 
   const directions = library.getByRole('group', { name: '科研方向' });
   await library.getByRole('button', { name: '多选' }).click();
   await directions.getByRole('button', { name: /办公/ }).click();
-  await library.getByRole('button', { name: /文档 8 个/ }).click();
+  await library.getByRole('button', { name: /文档 23 个/ }).click();
   const pdf = library.getByRole('button', { name: /PDF 文本提取/ });
   await pdf.click();
   await library.getByRole('button', { name: '重置筛选' }).click();

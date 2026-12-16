@@ -120,7 +120,7 @@ test('category filter narrows before text search', () => {
 
 test('additions only return capabilities flagged added=true', async () => {
   const [tools, skills] = await Promise.all([readToolCatalog(root), readSkillCatalog(root)]);
-  const page = queryAdditions({ tools: tools.tools, skills: skills.skills }, { root });
+  const page = queryAdditions({ tools: tools.tools, skills: skills.skills }, { root, pageSize: 100 });
   assert.deepEqual(
     page.items.map((item) => `${item.kind}:${item.id}`),
     [
@@ -131,6 +131,21 @@ test('additions only return capabilities flagged added=true', async () => {
       'tool:markdown_to_html',
       'tool:html_to_text',
       'tool:pptx_text_extract',
+      'tool:pdf_tables_extract',
+      'tool:pdf_render_pages',
+      'tool:pdf_merge',
+      'tool:pdf_extract_pages',
+      'tool:docx_to_html',
+      'tool:docx_from_markdown',
+      'tool:xlsx_sheets',
+      'tool:csv_to_xlsx',
+      'tool:pptx_details_extract',
+      'tool:pdf_inspect',
+      'tool:doc_to_markdown',
+      'tool:html_to_pdf',
+      'tool:docx_to_pdf',
+      'tool:image_ocr',
+      'tool:pdf_ocr_text',
       'tool:bio_sequence_stats',
       'tool:bio_motif_search',
       'tool:bio_reverse_complement',
@@ -140,10 +155,10 @@ test('additions only return capabilities flagged added=true', async () => {
       'skill:slides',
     ],
   );
-  assert.equal(page.total, 14);
+  assert.equal(page.total, 29);
   assert.equal(page.items[0].name, '火灾仿真');
   assert.deepEqual(page.kinds, [
-    { name: 'tool', count: 13 },
+    { name: 'tool', count: 28 },
     { name: 'skill', count: 1 },
   ]);
   // The mixed list carries the same fields and the added marker for both kinds.
@@ -152,8 +167,8 @@ test('additions only return capabilities flagged added=true', async () => {
   assert.equal(skill.name, 'PPT设计');
   assert.deepEqual(skill.classification, { domain: 'office', toolType: 'document' });
   const catalog = { tools: tools.tools, skills: skills.skills };
-  assert.equal(queryAdditions(catalog, { q: '文档' }).total, 8);
-  assert.equal(queryAdditions(catalog, { q: '文档生成' }).total, 2);
+  assert.equal(queryAdditions(catalog, { q: '文档' }).total, 23);
+  assert.equal(queryAdditions(catalog, { q: '文档生成' }).total, 3);
   for (const q of ['PPT设计', '演示文稿设计']) {
     assert.deepEqual(queryAdditions(catalog, { q }).items.map((item) => item.id), ['slides']);
   }
@@ -211,7 +226,7 @@ test('the added flag must be a boolean when present', () => {
 
 test('SciToolWorld publishes the 2022 discipline dictionary and the curated tool classifications', async () => {
   const { tools } = await readToolCatalog(root);
-  const { items, taxonomy } = queryAdditions({ tools }, { root });
+  const { items, taxonomy } = queryAdditions({ tools }, { root, pageSize: 100 });
   assert.equal(tools.filter((entry) => !entry.added).length, 28);
   assert.equal(Object.keys(taxonomy.fields).length, 14);
   assert.equal(Object.keys(taxonomy.disciplines).length, 117);
@@ -259,6 +274,21 @@ test('SciToolWorld publishes the 2022 discipline dictionary and the curated tool
       ],
       ['html_to_text', 'office', 'document', ['HTML', '网页正文', '链接提取']],
       ['pptx_text_extract', 'office', 'document', ['PPT', 'PPTX', '逐页读取']],
+      ['pdf_tables_extract', 'office', 'document', ['PDF', '表格提取', '数据提取']],
+      ['pdf_render_pages', 'office', 'document', ['PDF', '页面渲染', '图片导出']],
+      ['pdf_merge', 'office', 'document', ['PDF', '合并', '页面整理']],
+      ['pdf_extract_pages', 'office', 'document', ['PDF', '拆分', '页面提取']],
+      ['docx_to_html', 'office', 'document', ['Word', 'DOCX', 'HTML']],
+      ['docx_from_markdown', 'office', 'document', ['Word', 'DOCX', 'Markdown', '排版生成']],
+      ['xlsx_sheets', 'office', 'document', ['Excel', 'XLSX', '工作表', '只读预览']],
+      ['csv_to_xlsx', 'office', 'document', ['CSV', 'Excel', 'XLSX']],
+      ['pptx_details_extract', 'office', 'document', ['PPT', 'PPTX', '表格', '备注提取']],
+      ['pdf_inspect', 'office', 'document', ['PDF', '元数据', '文档信息']],
+      ['doc_to_markdown', 'office', 'document', ['Markdown', 'DOCX', 'PDF', '多格式']],
+      ['html_to_pdf', 'office', 'document', ['HTML', 'PDF', '导出']],
+      ['docx_to_pdf', 'office', 'document', ['Word', 'DOCX', 'PDF', '转换']],
+      ['image_ocr', 'office', 'document', ['OCR', '图片识别', '文字提取']],
+      ['pdf_ocr_text', 'office', 'document', ['PDF', 'OCR', '扫描件', '文字识别']],
       ['bio_sequence_stats', 'research', 'statistical_analysis', ['生物', 'DNA', '序列', 'GC含量']],
       ['bio_motif_search', 'research', 'retrieval', ['生物', 'DNA', '基序', '序列检索']],
       ['bio_reverse_complement', 'research', 'data_processing', ['生物', 'DNA', '序列', '反向互补']],
@@ -301,11 +331,11 @@ test('catalog text search covers both disciplines, aliases, tags and combined ke
       q,
     );
   }
-  assert.equal(queryAdditions({ tools }, { q: '办公' }).total, 7);
-  assert.equal(queryAdditions({ tools }, { q: '文本提取' }).total, 4);
-  assert.equal(queryAdditions({ tools }, { q: '格式转换' }).total, 2);
+  assert.equal(queryAdditions({ tools }, { q: '办公' }).total, 22);
+  assert.equal(queryAdditions({ tools }, { q: '文本提取' }).total, 10);
+  assert.equal(queryAdditions({ tools }, { q: '格式转换' }).total, 10);
   assert.equal(queryAdditions({ tools }, { q: '电子表格 xLsX' }).total, 1);
-  assert.equal(queryAdditions({ tools }, { q: 'OCR' }).total, 0);
+  assert.equal(queryAdditions({ tools }, { q: 'OCR' }).total, 2);
 });
 
 test('validation rejects malformed classifications and misleading labels on listed tools', () => {
@@ -380,14 +410,15 @@ test('new disciplines and a second related discipline appear without changing th
   };
   const { items, taxonomy } = queryAdditions(
     validateCatalog({ version: 1, tools: [...tools, next] }),
+    { pageSize: 100 },
   );
   const entries = capabilities(items, taxonomy);
   const view = (direction = 'all', type = 'all', q = '') =>
     filterCapabilities(entries, taxonomy, q, direction, type);
   const all = view();
-  assert.equal(all.total, 14);
+  assert.equal(all.total, 29);
   assert.equal(all.groups[0].id, 'office');
-  assert.equal(all.groups.flatMap((group) => group.cards).length, 14);
+  assert.equal(all.groups.flatMap((group) => group.cards).length, 29);
   assert.equal(all.groups.find((group) => group.id === '0707')?.cards[0].id, 'ocean_plot');
   assert.equal(view('0807').total, 2);
   assert.equal(view('0702').total, 1);

@@ -1,0 +1,7 @@
+{
+  "env": "pdf",
+  "requirements": "requirements.txt",
+  "modules": ["playwright", "mammoth"],
+  "python": ">=3.10",
+  "postInstall": [["-m", "playwright", "install", "chromium"]]
+}

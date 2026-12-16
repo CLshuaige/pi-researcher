@@ -1,0 +1,4 @@
+rapidocr>=3,<4
+onnxruntime>=1.19,<3
+pypdfium2>=4,<6
+Pillow>=10

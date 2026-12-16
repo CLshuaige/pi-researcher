@@ -42,6 +42,8 @@ export interface ToolEnvManifest {
   modules: string[];
   /** Optional base Python constraint note (not enforced beyond >= 3.8). */
   python?: string;
+  /** Commands run with the env interpreter after pip install (e.g. "python -m playwright install chromium"). */
+  postInstall?: string[][];
 }
 
 export interface ToolEnvEntry {
@@ -84,7 +86,7 @@ export interface EnsureResult extends ToolEnvStatus {
 }
 
 const MIN_PYTHON = 308;
-const INSTALL_TIMEOUT_MS = 300_000;
+const INSTALL_TIMEOUT_MS = 600_000;
 
 export const toolEnvRoot = (root: string) => join(root, '.pi', 'tool-envs');
 
@@ -145,14 +147,22 @@ export function findManifestsSync(root: string): ToolEnvManifest[] {
         requirements?: string;
         modules?: string[];
         python?: string;
+        postInstall?: unknown;
       };
       if (!raw.env) continue;
+      const postInstall = Array.isArray(raw.postInstall)
+        ? raw.postInstall
+            .filter((cmd): cmd is unknown[] => Array.isArray(cmd) && cmd.length > 0)
+            .map((cmd) => cmd.map((part) => String(part)))
+            .filter((cmd) => cmd.every((part) => part.length > 0))
+        : [];
       manifests.push({
         env: raw.env,
         extension,
         requirements: resolve(extensionsDir, extension, raw.requirements || 'requirements.txt'),
         modules: Array.isArray(raw.modules) ? raw.modules.filter((m) => typeof m === 'string') : [],
         python: typeof raw.python === 'string' ? raw.python : undefined,
+        ...(postInstall.length ? { postInstall } : {}),
       });
     } catch {
       /* ignore malformed manifest */
@@ -509,13 +519,12 @@ export async function ensureToolEnv(
     // Dependencies changed: keep the existing venv when it is healthy so pip only installs the
     // delta (already-satisfied shared packages are left untouched instead of reinstalled).
     const previousEntry = current.envs[manifest.env];
+    const venvPythonPath =
+      process.platform === 'win32' ? join(venvDir, 'Scripts', 'python.exe') : join(venvDir, 'bin', 'python');
     const reusable =
       !options.force &&
-      !!previousEntry &&
-      !previousEntry.aliasOf &&
-      previousEntry.dir === manifest.env &&
-      entryReady(root, previousEntry) &&
-      existsSync(venvDir);
+      existsSync(venvPythonPath) &&
+      (!previousEntry || (!previousEntry.aliasOf && previousEntry.dir === manifest.env));
     if (!reusable) {
       rmSync(envDir, { recursive: true, force: true });
       mkdirSync(envDir, { recursive: true });
@@ -534,7 +543,7 @@ export async function ensureToolEnv(
       `[${new Date().toISOString()}] env=${manifest.env} ${reusable ? 'incremental-update' : options.force ? 'force-install' : 'fresh-install'} base=${base.exe} (${base.version}) key=${key}\n`,
     );
     try {
-      const venvPython = reusable ? interpreterPath(root, previousEntry!) : await createVenv(base, venvDir, log);
+      const venvPython = reusable ? venvPythonPath : await createVenv(base, venvDir, log);
       const timeoutMs = options.timeoutMs ?? INSTALL_TIMEOUT_MS;
       const install = await runStreaming(
         venvPython,
@@ -554,15 +563,33 @@ export async function ensureToolEnv(
         const tail = logLines.join('').trim().slice(-800);
         throw new Error(`pip install 失败（exit ${install.code}）：${tail}`);
       }
+      for (const command of manifest.postInstall ?? []) {
+        log(`\n[post-install] ${command.join(' ')}\n`);
+        const step = await runStreaming(venvPython, command, {
+          cwd: root,
+          env: cleanPythonEnv({
+            PIP_CACHE_DIR: join(envRoot, '.cache', 'pip'),
+            PLAYWRIGHT_BROWSERS_PATH: join(envRoot, '.cache', 'ms-playwright'),
+          }),
+          timeoutMs,
+          log,
+        });
+        if (step.timedOut) throw new Error(`后置安装超时（${Math.round(timeoutMs / 1000)} 秒）：${command.join(' ')}`);
+        if (step.code !== 0) {
+          const tail = logLines.join('').trim().slice(-800);
+          throw new Error(`后置安装失败（exit ${step.code}，${command.join(' ')}）：${tail}`);
+        }
+      }
       if (manifest.modules.length) {
         const check = spawnSync(venvPython, ['-c', `import ${manifest.modules.join(', ')}`], {
           encoding: 'utf8',
-          timeout: 30_000,
+          timeout: 120_000,
           windowsHide: true,
           env: cleanPythonEnv(),
         });
         if (check.status !== 0) {
-          throw new Error(`依赖安装后导入校验失败：${(check.stderr || '').trim().slice(-400)}`);
+          const detail = (check.stderr || check.stdout || (check.error ? String(check.error) : '')).trim().slice(-400);
+          throw new Error(`依赖安装后导入校验失败：${detail || `exit ${check.status ?? 'unknown'}`}`);
         }
       }
       const versionProbe = spawnSync(venvPython, ['-c', 'import sys; print(sys.version.split()[0])'], {

@@ -1,0 +1,2 @@
+playwright>=1.50,<2
+mammoth>=1.8,<2
