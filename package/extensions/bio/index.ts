@@ -28,13 +28,20 @@ export const BIO_TOOL_IDS = [
   'bio_reverse_complement',
   'bio_translate',
   'bio_protein_molecular_weight',
+  'bio_gff3_stats',
+  'bio_gff3_to_tsv',
+  'bio_peptide_monoisotopic_mass',
+  'bio_peptide_gravy',
+  'bio_peptide_decoy_sequence',
+  'bio_peptide_mass_to_mz',
+  'bio_peptide_mz_to_neutral_mass',
 ] as const;
 
 export const BIO_MANIFEST: ToolEnvManifest = {
   env: 'bio',
   extension: 'bio',
   requirements: fileURLToPath(new URL('./requirements.txt', import.meta.url)),
-  modules: ['Bio'],
+  modules: ['Bio', 'pyteomics'],
   python: '>=3.8',
 };
 
@@ -310,5 +317,121 @@ export default function bioExtension(pi: ExtensionAPI) {
     ),
     execute: (_id, params, signal, _update, ctx) =>
       call(ctx.cwd, 'bio_protein_molecular_weight', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'bio_gff3_stats',
+    label: 'GFF3 annotation statistics',
+    description:
+      'Parse GFF3 genome annotation text (1-based inclusive coordinates) and summarize feature count, type counts, sequence counts and summed feature spans.',
+    parameters: Type.Object(
+      {
+        gff3_text: Type.String({ minLength: 1, maxLength: 2000000, description: 'GFF3 text content (nine-column records; ##FASTA stops parsing).' }),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'bio_gff3_stats', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'bio_gff3_to_tsv',
+    label: 'GFF3 to TSV',
+    description:
+      'Convert GFF3 feature records into a tab-separated table with columns seqid, source, type, start, end, score, strand, phase, ID, Name and Parent.',
+    parameters: Type.Object(
+      {
+        gff3_text: Type.String({ minLength: 1, maxLength: 2000000, description: 'GFF3 text content.' }),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'bio_gff3_to_tsv', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'bio_peptide_monoisotopic_mass',
+    label: 'Peptide monoisotopic mass',
+    description:
+      'Calculate the monoisotopic mass in daltons of a peptide sequence made of the 20 standard amino acids using pyteomics fast_mass.',
+    parameters: Type.Object(
+      {
+        sequence: Type.String({ minLength: 1, maxLength: 262144, description: 'Peptide sequence using standard amino acid letters.' }),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'bio_peptide_monoisotopic_mass', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'bio_peptide_gravy',
+    label: 'Peptide GRAVY index',
+    description:
+      'Calculate the GRAVY (grand average of hydropathicity) index of a peptide sequence using pyteomics electrochem.gravy.',
+    parameters: Type.Object(
+      {
+        sequence: Type.String({ minLength: 1, maxLength: 262144, description: 'Peptide sequence using standard amino acid letters.' }),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'bio_peptide_gravy', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'bio_peptide_decoy_sequence',
+    label: 'Peptide decoy sequence',
+    description:
+      'Create a reversed decoy peptide sequence from a target peptide sequence (pyteomics decoy_sequence, mode reverse) for proteomics target-decoy workflows.',
+    parameters: Type.Object(
+      {
+        sequence: Type.String({ maxLength: 262144, description: 'Peptide sequence; empty string returns empty string.' }),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'bio_peptide_decoy_sequence', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'bio_peptide_mass_to_mz',
+    label: 'Peptide mass to m/z',
+    description:
+      'Convert a neutral peptide mass to mass-to-charge ratio (m/z) for charge z and charge carrier mass (default proton mass 1.007276466621) using pyteomics mass_charge_ratio.',
+    parameters: Type.Object(
+      {
+        neutral_mass: Type.Number({ exclusiveMinimum: 0, description: 'Neutral mass in Da.' }),
+        z: Type.Integer({ minimum: 1, description: 'Charge state (positive integer).' }),
+        charge_carrier: Type.Optional(Type.Number({ exclusiveMinimum: 0, description: 'Charge carrier mass in Da. Default proton mass 1.007276466621.' })),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'bio_peptide_mass_to_mz', params as Record<string, unknown>, signal),
+  });
+
+  pi.registerTool({
+    name: 'bio_peptide_mz_to_neutral_mass',
+    label: 'Peptide m/z to neutral mass',
+    description:
+      'Convert an m/z value at charge state z and charge carrier mass (default proton mass 1.007276466621) back to neutral mass using pyteomics neutral_mass.',
+    parameters: Type.Object(
+      {
+        mz: Type.Number({ exclusiveMinimum: 0, description: 'Observed mass-to-charge ratio.' }),
+        z: Type.Integer({ minimum: 1, description: 'Charge state (positive integer).' }),
+        charge_carrier: Type.Optional(Type.Number({ exclusiveMinimum: 0, description: 'Charge carrier mass in Da. Default proton mass 1.007276466621.' })),
+        timeoutSeconds: timer('Wall-clock limit in seconds. Default 60.'),
+      },
+      { additionalProperties: false },
+    ),
+    execute: (_id, params, signal, _update, ctx) =>
+      call(ctx.cwd, 'bio_peptide_mz_to_neutral_mass', params as Record<string, unknown>, signal),
   });
 }

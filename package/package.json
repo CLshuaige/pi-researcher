@@ -35,6 +35,7 @@
       "./extensions/markitdown/index.ts",
       "./extensions/pdf/index.ts",
       "./extensions/ocr/index.ts",
+      "./extensions/chem/index.ts",
       "./extensions/solvers/index.ts",
       "./extensions/catalog/index.ts"
     ],

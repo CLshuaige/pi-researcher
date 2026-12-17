@@ -28,17 +28,26 @@ const ECHO = [
   '});',
 ].join('\n');
 
-test('the extension registers the five bio tools and declares its tool env', () => {
+test('the extension registers the bio tools and declares its tool env', () => {
   const registered: { name: string; description: string }[] = [];
   bioExtension({ registerTool: (tool: { name: string; description: string }) => registered.push(tool) } as never);
   assert.deepEqual(registered.map((tool) => tool.name), [...BIO_TOOL_IDS]);
-  assert.equal(registered.length, 5);
+  assert.equal(registered.length, 12);
   assert.equal(BIO_MANIFEST.env, 'bio');
   assert.equal(BIO_MANIFEST.extension, 'bio');
-  assert.deepEqual(BIO_MANIFEST.modules, ['Bio']);
+  assert.deepEqual(BIO_MANIFEST.modules, ['Bio', 'pyteomics']);
   assert.ok(
     BIO_MANIFEST.requirements.replace(/\\/g, '/').endsWith('package/extensions/bio/requirements.txt'),
   );
+  for (const id of [
+    'bio_gff3_stats',
+    'bio_gff3_to_tsv',
+    'bio_peptide_monoisotopic_mass',
+    'bio_peptide_gravy',
+    'bio_peptide_decoy_sequence',
+    'bio_peptide_mass_to_mz',
+    'bio_peptide_mz_to_neutral_mass',
+  ]) assert.ok((BIO_TOOL_IDS as readonly string[]).includes(id), id);
 });
 
 test('arguments are forwarded to the runner and timeoutSeconds is stripped', async (t) => {

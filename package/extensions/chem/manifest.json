@@ -1,0 +1,6 @@
+{
+  "env": "chem",
+  "requirements": "requirements.txt",
+  "modules": ["rdkit", "PIL"],
+  "python": ">=3.10"
+}

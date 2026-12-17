@@ -19,12 +19,18 @@ from __future__ import annotations
 import json
 import sys
 from collections import Counter
-from typing import Any, Dict
+import csv
+from io import StringIO
+from typing import Any, Dict, List
+from urllib.parse import unquote
 
 DNA_IUPAC = frozenset("ACGTRYSWKMBDHVN")
 DNA_STRICT = frozenset("ACGT")
 PROTEIN_STANDARD = frozenset("ACDEFGHIKLMNPQRSTVWY")
 MAX_SEQUENCE_CHARS = 1_000_000
+MAX_PEPTIDE_CHARS = 262_144
+MAX_GFF3_CHARS = 2_000_000
+CHARGE_CARRIER = 1.007276466621
 
 
 def _fail(message: str) -> Dict[str, Any]:
@@ -133,12 +139,212 @@ def bio_protein_molecular_weight(arguments: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _normalize_peptide(value: Any, *, allow_empty: bool = False) -> str:
+    if not isinstance(value, str):
+        raise ValueError("sequence 必须是字符串")
+    sequence = "".join(value.split()).upper()
+    if not sequence and not allow_empty:
+        raise ValueError("sequence 不能为空")
+    if len(sequence) > MAX_PEPTIDE_CHARS:
+        raise ValueError("sequence 不能超过 {} 个字符".format(MAX_PEPTIDE_CHARS))
+    if sequence:
+        invalid = sorted(set(sequence) - PROTEIN_STANDARD)
+        if invalid:
+            raise ValueError("sequence 含非标准氨基酸字母: {}".format(", ".join(invalid)))
+    return sequence
+
+
+def _pyteomics_import(module: str, name: str):
+    try:
+        imported = __import__(module, fromlist=[name])
+        return getattr(imported, name)
+    except ImportError as exc:
+        raise RuntimeError("缺少 pyteomics 依赖，请更新 bio 工具环境（package/extensions/bio/requirements.txt）") from exc
+
+
+def bio_peptide_monoisotopic_mass(arguments: Dict[str, Any]) -> Dict[str, Any]:
+    sequence = _normalize_peptide(arguments.get("sequence"))
+    fast_mass = _pyteomics_import("pyteomics.mass", "fast_mass")
+    mass = float(fast_mass(sequence))
+    return {
+        "normalized_sequence": sequence,
+        "length": len(sequence),
+        "monoisotopic_mass_da": round(mass, 6),
+    }
+
+
+def bio_peptide_gravy(arguments: Dict[str, Any]) -> Dict[str, Any]:
+    sequence = _normalize_peptide(arguments.get("sequence"))
+    gravy_fn = _pyteomics_import("pyteomics.electrochem", "gravy")
+    value = float(gravy_fn(sequence))
+    return {
+        "normalized_sequence": sequence,
+        "length": len(sequence),
+        "gravy": round(value, 6),
+    }
+
+
+def bio_peptide_decoy_sequence(arguments: Dict[str, Any]) -> Dict[str, Any]:
+    sequence = _normalize_peptide(arguments.get("sequence"), allow_empty=True)
+    if not sequence:
+        return {"sequence": sequence, "decoy_sequence": "", "mode": "reverse"}
+    decoy_fn = _pyteomics_import("pyteomics.fasta", "decoy_sequence")
+    decoy = decoy_fn(sequence, mode="reverse")
+    if not isinstance(decoy, str):
+        decoy = str(decoy)
+    return {"sequence": sequence, "decoy_sequence": decoy, "mode": "reverse"}
+
+
+def _positive_int(arguments: Dict[str, Any], key: str) -> int:
+    value = arguments.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("{} 必须是整数".format(key))
+    if value < 1:
+        raise ValueError("{} 必须大于等于 1".format(key))
+    return value
+
+
+def _charge_carrier(arguments: Dict[str, Any]) -> float:
+    value = arguments.get("charge_carrier", CHARGE_CARRIER)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("charge_carrier 必须是数字")
+    if value <= 0:
+        raise ValueError("charge_carrier 必须大于 0")
+    return float(value)
+
+
+def bio_peptide_mass_to_mz(arguments: Dict[str, Any]) -> Dict[str, Any]:
+    neutral = arguments.get("neutral_mass")
+    if isinstance(neutral, bool) or not isinstance(neutral, (int, float)) or neutral <= 0:
+        raise ValueError("neutral_mass 必须是正数")
+    z = _positive_int(arguments, "z")
+    carrier = _charge_carrier(arguments)
+    mass_charge_ratio = _pyteomics_import("pyteomics.mass", "mass_charge_ratio")
+    mz = float(mass_charge_ratio(float(neutral), z, carrier))
+    return {
+        "neutral_mass": float(neutral),
+        "z": z,
+        "charge_carrier": carrier,
+        "mz": round(mz, 6),
+    }
+
+
+def bio_peptide_mz_to_neutral_mass(arguments: Dict[str, Any]) -> Dict[str, Any]:
+    mz = arguments.get("mz")
+    if isinstance(mz, bool) or not isinstance(mz, (int, float)) or mz <= 0:
+        raise ValueError("mz 必须是正数")
+    z = _positive_int(arguments, "z")
+    carrier = _charge_carrier(arguments)
+    neutral_mass = _pyteomics_import("pyteomics.mass", "neutral_mass")
+    mass = float(neutral_mass(float(mz), z, carrier))
+    return {
+        "mz": float(mz),
+        "z": z,
+        "charge_carrier": carrier,
+        "neutral_mass": round(mass, 6),
+    }
+
+
+def _parse_gff3(gff3_text: Any) -> List[Dict[str, Any]]:
+    if not isinstance(gff3_text, str):
+        raise ValueError("gff3_text 必须是字符串")
+    if not gff3_text.strip():
+        raise ValueError("gff3_text 不能为空")
+    if len(gff3_text) > MAX_GFF3_CHARS:
+        raise ValueError("gff3_text 不能超过 {} 个字符".format(MAX_GFF3_CHARS))
+    features: List[Dict[str, Any]] = []
+    for line_number, line in enumerate(gff3_text.splitlines(), start=1):
+        if line.startswith("##FASTA"):
+            break
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = line.split("\t")
+        if len(fields) != 9:
+            raise ValueError("第 {} 行应为 9 列制表符分隔的 GFF3 记录".format(line_number))
+        seqid, source, kind, start_text, end_text, score, strand, phase, attribute_text = fields
+        try:
+            start, end = int(start_text), int(end_text)
+        except ValueError as exc:
+            raise ValueError("第 {} 行 start/end 必须是整数".format(line_number)) from exc
+        if not seqid or not kind or start < 1 or end < start:
+            raise ValueError("第 {} 行 seqid、type 或 1 起始区间无效".format(line_number))
+        if strand not in {"+", "-", ".", "?"} or phase not in {"0", "1", "2", "."}:
+            raise ValueError("第 {} 行 strand 或 phase 无效".format(line_number))
+        attributes: Dict[str, str] = {}
+        if attribute_text != ".":
+            for entry in attribute_text.split(";"):
+                if not entry:
+                    continue
+                if "=" not in entry:
+                    raise ValueError("第 {} 行属性不是 key=value 形式".format(line_number))
+                key, raw_value = entry.split("=", 1)
+                if not key:
+                    raise ValueError("第 {} 行存在空属性键".format(line_number))
+                attributes[unquote(key)] = unquote(raw_value)
+        features.append(
+            {
+                "seqid": unquote(seqid),
+                "source": source,
+                "type": kind,
+                "start": start,
+                "end": end,
+                "score": score,
+                "strand": strand,
+                "phase": phase,
+                "attributes": attributes,
+            }
+        )
+    if not features:
+        raise ValueError("未找到 GFF3 特征记录")
+    return features
+
+
+def bio_gff3_stats(arguments: Dict[str, Any]) -> Dict[str, Any]:
+    features = _parse_gff3(arguments.get("gff3_text"))
+    by_type = Counter(feature["type"] for feature in features)
+    by_sequence = Counter(feature["seqid"] for feature in features)
+    spans: Counter = Counter()
+    for feature in features:
+        spans[feature["type"]] += feature["end"] - feature["start"] + 1
+    return {
+        "feature_count": len(features),
+        "type_counts": dict(sorted(by_type.items())),
+        "sequence_counts": dict(sorted(by_sequence.items())),
+        "summed_feature_span_bases": dict(sorted(spans.items())),
+    }
+
+
+def bio_gff3_to_tsv(arguments: Dict[str, Any]) -> Dict[str, Any]:
+    features = _parse_gff3(arguments.get("gff3_text"))
+    stream = StringIO(newline="")
+    writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
+    writer.writerow(
+        ["seqid", "source", "type", "start", "end", "score", "strand", "phase", "ID", "Name", "Parent"]
+    )
+    for feature in features:
+        writer.writerow(
+            [
+                feature[key]
+                for key in ("seqid", "source", "type", "start", "end", "score", "strand", "phase")
+            ]
+            + [feature["attributes"].get(key, "") for key in ("ID", "Name", "Parent")]
+        )
+    return {"row_count": len(features), "tsv": stream.getvalue()}
+
+
 TOOLS = {
     "bio_sequence_stats": bio_sequence_stats,
     "bio_motif_search": bio_motif_search,
     "bio_reverse_complement": bio_reverse_complement,
     "bio_translate": bio_translate,
     "bio_protein_molecular_weight": bio_protein_molecular_weight,
+    "bio_gff3_stats": bio_gff3_stats,
+    "bio_gff3_to_tsv": bio_gff3_to_tsv,
+    "bio_peptide_monoisotopic_mass": bio_peptide_monoisotopic_mass,
+    "bio_peptide_gravy": bio_peptide_gravy,
+    "bio_peptide_decoy_sequence": bio_peptide_decoy_sequence,
+    "bio_peptide_mass_to_mz": bio_peptide_mass_to_mz,
+    "bio_peptide_mz_to_neutral_mass": bio_peptide_mz_to_neutral_mass,
 }
 
 

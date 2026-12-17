@@ -153,6 +153,19 @@ test('additions only return capabilities flagged added=true', async () => {
       'tool:bio_translate',
       'tool:bio_protein_molecular_weight',
       'tool:pptx_export',
+      'tool:bio_gff3_stats',
+      'tool:bio_gff3_to_tsv',
+      'tool:bio_peptide_monoisotopic_mass',
+      'tool:bio_peptide_gravy',
+      'tool:bio_peptide_decoy_sequence',
+      'tool:bio_peptide_mass_to_mz',
+      'tool:bio_peptide_mz_to_neutral_mass',
+      'tool:rdkit_smiles_validate',
+      'tool:rdkit_descriptors',
+      'tool:rdkit_similarity',
+      'tool:rdkit_substructure_match',
+      'tool:rdkit_reaction_apply',
+      'tool:molecule_render',
       'skill:slides',
       'skill:fds',
       'skill:su2',
@@ -161,10 +174,10 @@ test('additions only return capabilities flagged added=true', async () => {
       'skill:meep',
     ],
   );
-  assert.equal(page.total, 33);
+  assert.equal(page.total, 46);
   assert.equal(page.items[0].name, 'PDF 文本提取');
   assert.deepEqual(page.kinds, [
-    { name: 'tool', count: 27 },
+    { name: 'tool', count: 40 },
     { name: 'skill', count: 6 },
   ]);
   // The mixed list carries the same fields and the added marker for both kinds.
@@ -173,7 +186,7 @@ test('additions only return capabilities flagged added=true', async () => {
   assert.equal(skill.name, 'PPT设计');
   assert.deepEqual(skill.classification, { domain: 'office', toolType: 'document' });
   const catalog = { tools: tools.tools, skills: skills.skills };
-  assert.equal(queryAdditions(catalog, { q: '文档' }).total, 23);
+  assert.equal(queryAdditions(catalog, { q: '文档' }).total, 24);
   assert.equal(queryAdditions(catalog, { q: '文档生成' }).total, 3);
   for (const q of ['PPT设计', '演示文稿设计']) {
     assert.deepEqual(queryAdditions(catalog, { q }).items.map((item) => item.id), ['slides']);
@@ -295,6 +308,19 @@ test('SciToolWorld publishes the 2022 discipline dictionary and the curated tool
       ['bio_translate', 'research', 'data_processing', ['生物', 'DNA', '蛋白质', '翻译']],
       ['bio_protein_molecular_weight', 'research', 'algorithm', ['生物', '蛋白质', '分子量']],
       ['pptx_export', 'office', 'document', ['演示', 'PPT', '幻灯片', '导出']],
+      ["bio_gff3_stats", "research", "statistical_analysis", ["GFF3", "基因组注释", "特征统计"]],
+      ["bio_gff3_to_tsv", "research", "document", ["GFF3", "TSV", "注释表格"]],
+      ["bio_peptide_monoisotopic_mass", "research", "algorithm", ["肽段", "质谱", "单同位素质量"]],
+      ["bio_peptide_gravy", "research", "data_processing", ["肽段", "疏水性", "GRAVY"]],
+      ["bio_peptide_decoy_sequence", "research", "data_processing", ["肽段", "诱饵序列", "蛋白组学"]],
+      ["bio_peptide_mass_to_mz", "research", "algorithm", ["肽段", "质谱", "m/z", "电荷"]],
+      ["bio_peptide_mz_to_neutral_mass", "research", "algorithm", ["肽段", "质谱", "中性质量", "电荷"]],
+      ["rdkit_smiles_validate", "research", "data_processing", ["SMILES", "RDKit", "结构校验"]],
+      ["rdkit_descriptors", "research", "data_processing", ["SMILES", "RDKit", "分子描述符", "LogP", "TPSA"]],
+      ["rdkit_similarity", "research", "algorithm", ["SMILES", "RDKit", "Tanimoto", "分子指纹"]],
+      ["rdkit_substructure_match", "research", "retrieval", ["SMILES", "SMARTS", "子结构匹配"]],
+      ["rdkit_reaction_apply", "research", "data_processing", ["RDKit", "反应SMARTS", "产物预测"]],
+      ["molecule_render", "research", "visualization", ["SMILES", "RDKit", "分子渲染", "PNG"]],
     ],
   );
   assert.deepEqual(items[0].classification, {
@@ -414,9 +440,9 @@ test('new disciplines and a second related discipline appear without changing th
   const view = (direction = 'all', type = 'all', q = '') =>
     filterCapabilities(entries, taxonomy, q, direction, type);
   const all = view();
-  assert.equal(all.total, 34);
+  assert.equal(all.total, 47);
   assert.equal(all.groups[0].id, 'office');
-  assert.equal(all.groups.flatMap((group) => group.cards).length, 34);
+  assert.equal(all.groups.flatMap((group) => group.cards).length, 47);
   assert.equal(all.groups.find((group) => group.id === '0707')?.cards[0].id, 'ocean_plot');
   assert.equal(view('0807').total, 3);
   assert.equal(view('0702').total, 2);

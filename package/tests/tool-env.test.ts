@@ -51,7 +51,12 @@ test('manifests are discovered from package/extensions/*/manifest.json', (t) => 
   const bio = findManifestsSync(ROOT).find((item) => item.env === 'bio');
   assert.ok(bio, 'bio manifest should exist in the repo');
   assert.equal(bio!.extension, 'bio');
-  assert.deepEqual(bio!.modules, ['Bio']);
+  assert.deepEqual(bio!.modules, ['Bio', 'pyteomics']);
+
+  const chem = findManifestsSync(ROOT).find((item) => item.env === 'chem');
+  assert.ok(chem, 'chem manifest should exist in the repo');
+  assert.equal(chem!.extension, 'chem');
+  assert.deepEqual(chem!.modules, ['rdkit', 'PIL']);
 });
 
 test('status is unavailable before install, available with a matching marker, stale after changes', (t) => {
