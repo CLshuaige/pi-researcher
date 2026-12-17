@@ -138,22 +138,6 @@
       "availability": { "kind": "path", "path": "package/extensions/engine/index.ts" }
     },
     {
-      "id": "fds_simulate",
-      "name": "火灾仿真",
-      "summary": "基于 FDS 进行火灾动力学模拟，研究烟气输运与热传递过程。",
-      "classification": {
-        "domain": "research",
-        "primaryDiscipline": "0837",
-        "relatedDisciplines": ["0807"],
-        "toolType": "simulation"
-      },
-      "tags": ["FDS", "CFD", "火灾动力学", "烟气输运", "热传递"],
-      "aliases": ["计算流体力学", "火灾模拟", "消防工程"],
-      "category": "科学计算",
-      "scope": "both",
-      "availability": { "kind": "fds" }
-    },
-    {
       "id": "pdf_text_extract",
       "name": "PDF 文本提取",
       "summary": "按页提取 PDF 中可复制的文字，支持指定页码范围。扫描件需先识别文字。",

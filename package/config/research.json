@@ -1,6 +1,5 @@
 {
   "childExtensions": [
-    "package/extensions/fds/index.ts",
     "package/extensions/docs/index.ts",
     "package/extensions/bio/index.ts",
     "package/extensions/ppt/index.ts",
@@ -13,7 +12,6 @@
     ".pi/npm/node_modules/pi-arxivist/dist/index.js"
   ],
   "extraTools": [
-    "fds_simulate",
     "list_simulation_solvers",
     "prepare_solver_simulation",
     "start_solver_simulation",

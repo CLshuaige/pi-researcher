@@ -10,8 +10,17 @@ import { SessionStore } from '../server/store.ts';
 import { isResearchWaiting } from '../shared/types.ts';
 
 function assertStandaloneTools(active: string[]) {
+  assert.ok(!active.includes('fds_simulate'), 'local FDS tool must not be loaded');
   for (const name of [
-    'fds_simulate',
+    'list_simulation_solvers',
+    'prepare_solver_simulation',
+    'start_solver_simulation',
+    'get_solver_simulation_status',
+    'get_solver_simulation_result',
+    'list_solver_artifacts',
+    'read_solver_artifact',
+    'stop_solver_simulation',
+    'repair_solver_simulation',
     'pdf_text_extract',
     'pptx_export',
     'pptx_text_extract',
@@ -57,7 +66,10 @@ test('plain turns keep their input at the SDK boundary and cannot wake the resea
         assert.equal(live.session.extensionRunner.getCommand('research'), undefined);
         assertStandaloneTools(live.session.getActiveToolNames());
         assert.ok(live.session.extensionRunner.getCommand('tools'));
-        assert.deepEqual(live.session.resourceLoader.getSkills().skills.map((skill) => skill.name), ['slides']);
+        assert.deepEqual(
+          live.session.resourceLoader.getSkills().skills.map((skill) => skill.name).sort(),
+          ['calculix', 'fds', 'meep', 'openfoam', 'slides', 'su2'],
+        );
         assert.match(live.session.systemPrompt, /Research workflow is off/);
         t.mock.method(
           live.session,

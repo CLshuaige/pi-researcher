@@ -39,7 +39,7 @@ Open [http://127.0.0.1:3001](http://127.0.0.1:3001). One server now serves both 
 
 ## Tools and the research switch
 
-The conversation's research switch controls orchestration, not access to standalone tools. Both modes load FDS (`fds_simulate`), the five document tools (PDF, Word, Excel, Markdown and HTML), the `/tools` catalog command, and installed standalone search, paper-reading and question providers. Turning research off does not install missing plugins or runtimes, bypass their settings, or start a research checklist. The researcher, managed research subagents and stage skills are only loaded for research sessions. When adding a standalone Web tool, register its provider in the shared `mainExtensionPaths` list in `web/server/pi.ts`; a catalog card alone does not expose a tool to the model.
+The conversation's research switch controls orchestration, not access to standalone tools. Both modes load the remote solver API tools (FDS, CalculiX, SU2, OpenFOAM and Meep via `SOLVER_API_BASE`), the five document tools (PDF, Word, Excel, Markdown and HTML), the `/tools` catalog command, and installed standalone search, paper-reading and question providers. The local `fds_simulate` extension is no longer registered at runtime; all solver execution goes through the solver service. Turning research off does not install missing plugins or runtimes, bypass their settings, or start a research checklist. The researcher, managed research subagents and stage skills are only loaded for research sessions. When adding a standalone Web tool, register its provider in the shared `mainExtensionPaths` list in `web/server/pi.ts`; a catalog card alone does not expose a tool to the model.
 
 ## Research boards (Web only)
 

@@ -43,16 +43,39 @@ function plain(call: Call) {
     'bio_reverse_complement',
     'bio_sequence_stats',
     'bio_translate',
+    'csv_to_xlsx',
+    'doc_to_markdown',
+    'docx_from_markdown',
     'docx_text_extract',
+    'docx_to_html',
+    'docx_to_pdf',
     'edit',
-    'fds_simulate',
+    'get_solver_simulation_result',
+    'get_solver_simulation_status',
+    'html_to_pdf',
     'html_to_text',
+    'image_ocr',
+    'list_simulation_solvers',
+    'list_solver_artifacts',
     'markdown_to_html',
+    'pdf_extract_pages',
+    'pdf_inspect',
+    'pdf_merge',
+    'pdf_ocr_text',
+    'pdf_render_pages',
+    'pdf_tables_extract',
     'pdf_text_extract',
+    'pptx_details_extract',
     'pptx_export',
     'pptx_text_extract',
+    'prepare_solver_simulation',
     'read',
+    'read_solver_artifact',
+    'repair_solver_simulation',
+    'start_solver_simulation',
+    'stop_solver_simulation',
     'write',
+    'xlsx_sheets',
     'xlsx_to_csv',
   ]);
 }
@@ -146,26 +169,18 @@ test('plain Pi chat: first send, literal slash commands, restored history and pe
   expect(h.calls).toHaveLength(3);
 });
 
-test('plain chat can invoke the FDS tool without starting a workflow', async ({ request, h }) => {
+test('plain chat exposes the remote solver tools without the local FDS runner', async ({ request, h }) => {
   const draft = await post(request, `${h.url}/studioapi/sessions`);
   const api = `${h.url}/studioapi/sessions/${draft.id}`;
   await post(request, api + '/research-mode', { enabled: false });
-  const { items } = await (await request.get(`${h.url}/studioapi/additions`)).json();
-  const available = items.find((item: {id: string}) => item.id === 'fds_simulate').available;
-  h.tool('write', { path: 'case.fds', content: "&HEAD CHID='case' /\n&MESH IJK=8,8,8, XB=0,1,0,1,0,1 /\n&TIME T_END=0.1 /\n&TAIL /\n" });
-  h.tool('fds_simulate', { casePath: 'case.fds', timeoutSeconds: 30 });
-  await post(request, api + '/messages', { text: '直接调用 FDS 工具测试，无需科研流程', researchEnabled: false });
+  h.answer('收到');
+  await post(request, api + '/messages', { text: '你好', researchEnabled: false });
   const s = await idle(request, api);
-  const tool = s.messages.find(m => m.role === 'tool' && m.name === 'fds_simulate');
-  expect(tool).toBeDefined();
-  if (available) {
-    expect(tool!.status, tool!.text).toBe('completed');
-    const result = JSON.parse(tool!.text);
-    expect(await readFile(join(result.runDir, 'case.out'), 'utf8')).toContain('STOP: FDS completed successfully');
-    expect(result.artifacts).toContain('case_hrr.csv');
-  } else {
-    expect(tool!.text).toContain('FDS executable unavailable');
-  }
+  const names = (h.calls[0].tools || []).map((tool) => tool.function.name);
+  expect(names).toContain('list_simulation_solvers');
+  expect(names).toContain('prepare_solver_simulation');
+  expect(names).toContain('start_solver_simulation');
+  expect(names).not.toContain('fds_simulate');
   h.calls.forEach(plain);
   noResearchFiles(s);
 });

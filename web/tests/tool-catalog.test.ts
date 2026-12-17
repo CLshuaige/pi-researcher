@@ -34,11 +34,10 @@ const fixture: ToolEntry[] = [
   tool('epsilon', '读取文件', ['文件'], '内置'),
 ];
 
-test('the shipped catalog is valid and covers the FDS tool', async () => {
+test('the shipped catalog is valid and covers the core tools', async () => {
   const catalog = await readToolCatalog(root);
   assert.ok(catalog.tools.length >= 20);
   const ids = catalog.tools.map((entry) => entry.id);
-  assert.ok(ids.includes('fds_simulate'));
   assert.ok(ids.includes('bash'));
   for (const entry of catalog.tools) {
     assert.ok(entry.name.trim(), `${entry.id} 缺少中文名称`);
@@ -234,7 +233,7 @@ test('the added flag must be a boolean when present', () => {
 test('SciToolWorld publishes the 2022 discipline dictionary and the curated tool classifications', async () => {
   const { tools } = await readToolCatalog(root);
   const { items, taxonomy } = queryAdditions({ tools }, { root, pageSize: 100 });
-  assert.equal(tools.filter((entry) => !entry.added).length, 29);
+  assert.equal(tools.filter((entry) => !entry.added).length, 28);
   assert.equal(Object.keys(taxonomy.fields).length, 14);
   assert.equal(Object.keys(taxonomy.disciplines).length, 117);
   for (const code of Object.keys(taxonomy.disciplines)) {
@@ -321,10 +320,6 @@ test('catalog text search covers both disciplines, aliases, tags and combined ke
     '工学 CFD',
     '仿真 烟气输运',
   ]) {
-    assert.ok(
-      queryTools(tools.tools, { q }).items.some((entry) => entry.id === 'fds_simulate'),
-      q,
-    );
     if (q === '计算流体力学') continue;
     assert.ok(
       queryAdditions(catalog, { q }).items.some((entry) => entry.id === 'fds'),

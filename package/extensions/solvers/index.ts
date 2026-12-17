@@ -6,10 +6,10 @@
  * handover package (`tool-definitions.json` / `http-routes.json`) and forwards each
  * tool call to the API at `SOLVER_API_BASE` (default http://127.0.0.1:8091).
  *
- * The local `fds_simulate` tool remains available for workspaces with an installed
- * FDS binary; these tools cover the remote service for all five solvers. No Shell
- * command is ever constructed from tool arguments: the model only passes structured
- * solver parameters and input files.
+ * All solver execution goes through this remote service, including FDS: the local
+ * `fds_simulate` extension is kept in the repository for reference/tests but is no
+ * longer loaded by the runtime. No Shell command is ever constructed from tool
+ * arguments: the model only passes structured solver parameters and input files.
  */
 import { Type } from 'typebox';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
